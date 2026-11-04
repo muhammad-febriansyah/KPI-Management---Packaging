@@ -775,3 +775,25 @@ it('returns every active batch when no product is selected', function () {
 
     $response->assertOk()->assertJsonCount(2, 'results');
 });
+
+it('lets a leader save a realization with several employees and a photo', function () {
+    Storage::fake('public');
+    $client = Client::factory()->create();
+    $leader = User::factory()->create();
+    $role = Role::query()->firstOrCreate(['code' => 'leader'], ['name' => 'Leader']);
+    $role->permissions()->syncWithoutDetaching([Permission::query()->firstOrCreate(['code' => 'menu.realizations'], ['name' => 'Menu: Realisasi'])->getKey()]);
+    $leader->clients()->attach($client, ['role_id' => $role->getKey(), 'is_default' => true, 'status' => 'active']);
+    $employees = Employee::factory()->count(4)->create(['client_id' => $client->getKey()])
+        ->each(fn (Employee $employee) => $employee->update(['user_id' => User::factory()->create()->getKey()]));
+
+    $this->actingAs($leader)
+        ->withSession(['current_client_id' => $client->getKey()])
+        ->post(route('realizations.store'), realizationRequiredPayloadForClient($client, [
+            'client_id' => $client->getKey(),
+            'employee_ids' => $employees->pluck('id')->all(),
+            'result_image' => UploadedFile::fake()->image('hasil.jpg')->size(2500),
+        ]), ['Accept' => 'application/json'])
+        ->assertCreated();
+
+    expect(WorkRealization::query()->sole()->employeeAssignments()->count())->toBe(4);
+});

@@ -2331,6 +2331,22 @@ const initializeRealizationWizard = () => {
     showStep(currentStep);
 };
 
+// Server errors that never reach Laravel (nginx/PHP limits, gateway timeouts) carry no JSON
+// message, so say what the status code means instead of a misleading "Data tidak valid.".
+const uploadErrorMessage = (error, validation) => {
+    if (validation) return validation;
+    if (error.responseJSON?.message) return error.responseJSON.message;
+
+    return ({
+        0: 'Server tidak merespons. Periksa koneksi internet lalu coba lagi.',
+        413: 'Ukuran data atau foto terlalu besar untuk server. Perkecil foto atau kosongkan foto, lalu coba lagi.',
+        419: 'Sesi halaman sudah kedaluwarsa. Muat ulang halaman lalu isi kembali.',
+        502: 'Server sedang sibuk (502). Tunggu sebentar lalu coba lagi.',
+        503: 'Server sedang tidak tersedia (503). Tunggu sebentar lalu coba lagi.',
+        504: 'Server terlalu lama merespons (504). Coba lagi, atau kosongkan foto bila ada.',
+    })[error.status] ?? `Data tidak dapat disimpan (kode ${error.status || 'tidak diketahui'}). Hubungi admin bila berulang.`;
+};
+
 const initializeRealizationCreatePage = () => {
     const form = document.querySelector('[data-realization-form]');
     if (!form) return;
@@ -2348,7 +2364,7 @@ const initializeRealizationCreatePage = () => {
             const firstErrorField = Object.keys(errors)[0];
             if (firstErrorField) form._realizationWizardShowError?.(firstErrorField);
             const validation = Object.values(errors).flat().join('\n');
-            await Swal.fire({ title: 'Gagal', text: validation || error.responseJSON?.message || 'Data tidak valid.', icon: 'error' });
+            await Swal.fire({ title: 'Gagal', text: uploadErrorMessage(error, validation), icon: 'error' });
         }
     });
 };
@@ -2372,7 +2388,7 @@ const initializeRealizationEditPage = () => {
             const firstErrorField = Object.keys(errors)[0];
             if (firstErrorField) form._realizationWizardShowError?.(firstErrorField);
             const validation = Object.values(errors).flat().join('\n');
-            await Swal.fire({ title: 'Gagal', text: validation || error.responseJSON?.message || 'Data tidak valid.', icon: 'error' });
+            await Swal.fire({ title: 'Gagal', text: uploadErrorMessage(error, validation), icon: 'error' });
         }
     });
 };
