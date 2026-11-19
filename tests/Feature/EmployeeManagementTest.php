@@ -35,7 +35,7 @@ it('generates an employee ID and stores the manually entered SIM ID', function (
 
     $response = $this->actingAs($user)
         ->withSession(['current_client_id' => $client->getKey()])
-        ->postJson(route('employees.store'), validEmployeePayload());
+        ->postJson(route('employees.store'), validEmployeePayload(['group_id' => Group::factory()->create(['client_id' => $client->getKey()])->getKey()]));
 
     $response->assertCreated();
     $employee = Employee::query()->where('client_id', $client->getKey())->firstOrFail();
@@ -184,7 +184,7 @@ it('creates an employee account that can log in with the generated id', function
 
     $this->actingAs($admin)
         ->withSession(['current_client_id' => $client->getKey()])
-        ->postJson(route('employees.store'), validEmployeePayload(['email' => 'login.employee@example.com']))
+        ->postJson(route('employees.store'), validEmployeePayload(['email' => 'login.employee@example.com', 'group_id' => Group::factory()->create(['client_id' => $client->getKey()])->getKey()]))
         ->assertCreated();
 
     $employee = Employee::query()->where('client_id', $client->getKey())->firstOrFail();
@@ -228,12 +228,14 @@ it('increments employee IDs across clients while preserving their manual SIM IDs
     $firstClient = Client::factory()->create();
     $secondClient = Client::factory()->create();
     $prefix = 'ID'.now()->format('Ym');
+    $firstGroup = Group::factory()->create(['client_id' => $firstClient->getKey()]);
+    $secondGroup = Group::factory()->create(['client_id' => $secondClient->getKey()]);
 
     $this->actingAs($admin)->withSession(['current_client_id' => $firstClient->getKey()])
-        ->postJson(route('employees.store'), validEmployeePayload(['sim_id' => 'SIM-A']))
+        ->postJson(route('employees.store'), validEmployeePayload(['sim_id' => 'SIM-A', 'group_id' => $firstGroup->getKey()]))
         ->assertCreated();
     $this->actingAs($admin)->withSession(['current_client_id' => $firstClient->getKey()])
-        ->postJson(route('employees.store'), validEmployeePayload(['client_id' => $secondClient->getKey(), 'sim_id' => 'SIM-B', 'email' => 'second@example.com']))
+        ->postJson(route('employees.store'), validEmployeePayload(['client_id' => $secondClient->getKey(), 'sim_id' => 'SIM-B', 'email' => 'second@example.com', 'group_id' => $secondGroup->getKey()]))
         ->assertCreated();
 
     $this->assertDatabaseHas('employees', ['client_id' => $firstClient->getKey(), 'employee_no' => $prefix.'001', 'sim_id' => 'SIM-A']);
@@ -248,7 +250,7 @@ it('updates an employee with sim id, email, and marital status', function () {
 
     $response = $this->actingAs($user)
         ->withSession(['current_client_id' => $client->getKey()])
-        ->putJson(route('employees.update', $employee), validEmployeePayload(['marital_status' => 'divorced']));
+        ->putJson(route('employees.update', $employee), validEmployeePayload(['marital_status' => 'divorced', 'group_id' => Group::factory()->create(['client_id' => $client->getKey()])->getKey()]));
 
     $response->assertOk();
     $this->assertDatabaseHas('employees', ['id' => $employee->getKey(), 'employee_no' => $employee->employee_no, 'marital_status' => 'divorced', 'sim_id' => 'PEG1234']);
@@ -355,7 +357,7 @@ it('preserves a disabled employee account when employee details are updated', fu
 
     $response = $this->actingAs($admin)
         ->withSession(['current_client_id' => $client->getKey()])
-        ->putJson(route('employees.update', $employee), validEmployeePayload(['full_name' => 'Nama Baru']));
+        ->putJson(route('employees.update', $employee), validEmployeePayload(['full_name' => 'Nama Baru', 'group_id' => Group::factory()->create(['client_id' => $client->getKey()])->getKey()]));
 
     $response->assertOk();
     $this->assertDatabaseHas('users', ['id' => $account->getKey(), 'status' => 'inactive']);
@@ -574,4 +576,20 @@ it('forbids the employee realizations list without the employees menu', function
         ->withSession(['current_client_id' => $client->getKey()])
         ->getJson(route('employees.realizations', $employee))
         ->assertForbidden();
+});
+
+it('requires a group when storing and updating an employee', function () {
+    $admin = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+    $employee = Employee::factory()->create(['client_id' => $client->getKey()]);
+
+    $this->actingAs($admin)
+        ->withSession(['current_client_id' => $client->getKey()])
+        ->postJson(route('employees.store'), validEmployeePayload(['group_id' => '']))
+        ->assertInvalid(['group_id']);
+
+    $this->actingAs($admin)
+        ->withSession(['current_client_id' => $client->getKey()])
+        ->putJson(route('employees.update', $employee), validEmployeePayload(['group_id' => '']))
+        ->assertInvalid(['group_id']);
 });

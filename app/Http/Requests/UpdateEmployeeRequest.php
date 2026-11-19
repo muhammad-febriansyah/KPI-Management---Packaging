@@ -49,7 +49,7 @@ class UpdateEmployeeRequest extends FormRequest
             'gender' => ['required', Rule::in(['male', 'female'])],
             'employee_status' => ['required', Rule::in(['permanent', 'contract', 'daily'])],
             'marital_status' => ['required', Rule::in(['single', 'married', 'divorced', 'widowed'])],
-            'group_id' => ['nullable', 'integer', Rule::exists('groups', 'id')->where(function ($query) use ($clientId, $currentGroupId): void {
+            'group_id' => ['required', 'integer', Rule::exists('groups', 'id')->where(function ($query) use ($clientId, $currentGroupId): void {
                 $query->where('client_id', $clientId)
                     ->where(function ($query) use ($currentGroupId): void {
                         $query->where('status', 'active');

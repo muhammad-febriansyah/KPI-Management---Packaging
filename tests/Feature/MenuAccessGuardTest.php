@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Client;
+use App\Models\Group;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\Role;
@@ -122,6 +123,7 @@ it('blocks direct mutation endpoints when the matching menu is not granted', fun
     $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()])->postJson(route('employees.store'), [
         'client_id' => $client->getKey(),
         'sim_id' => 'NO-MENU-001',
+        'group_id' => Group::factory()->create(['client_id' => $client->getKey()])->getKey(),
         'full_name' => 'Tidak boleh',
         'email' => 'blocked@example.com',
         'phone' => '081234567890',
