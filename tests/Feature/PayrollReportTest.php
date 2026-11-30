@@ -120,7 +120,7 @@ it('uses the requirement order for payroll export columns', function () {
     ]);
 });
 
-it('subtracts health and employment BPJS from gross salary', function () {
+it('subtracts the health BPJS amount and employment BPJS percentage from gross salary', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create();
     $employee = makePayrollReportFixture($client, $user);
@@ -130,7 +130,7 @@ it('subtracts health and employment BPJS from gross salary', function () {
     ]);
     DB::table('employee_deductions')->insert([
         'client_id' => $client->getKey(), 'deduction_period_id' => $period, 'employee_id' => $employee->getKey(),
-        'bpjs_health_percent' => 1, 'bpjs_employment_percent' => 2,
+        'bpjs_health_amount' => 30000, 'bpjs_employment_percent' => 2,
         'created_at' => now(), 'updated_at' => now(),
     ]);
 
@@ -139,9 +139,9 @@ it('subtracts health and employment BPJS from gross salary', function () {
         ->getJson(route('reports.payroll').'?draw=1&start=0&length=10&period=2026-08');
 
     $response->assertOk();
-    $response->assertJsonPath('data.0.bpjs_health', 5000);
+    $response->assertJsonPath('data.0.bpjs_health', 30000);
     $response->assertJsonPath('data.0.bpjs_employment', 10000);
-    $response->assertJsonPath('data.0.net_salary', 485000);
+    $response->assertJsonPath('data.0.net_salary', 460000);
 });
 
 it('searches the payroll report by employee name', function () {
@@ -274,4 +274,27 @@ it('counts realizations from another client in the employee payroll', function (
     $response->assertOk();
     $response->assertJsonPath('data.0.attendance_days', 1);
     expect((int) $response->json('data.0.gross_salary'))->toBe(50000);
+});
+
+it('adds up the health BPJS amount of every week in the period', function () {
+    $user = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+    $employee = makePayrollReportFixture($client, $user);
+    foreach ([1 => 10000, 2 => 15000] as $week => $amount) {
+        $period = DB::table('deduction_periods')->insertGetId([
+            'client_id' => $client->getKey(), 'month' => '2026-08-01', 'week_no' => $week, 'status' => 'draft',
+            'created_by' => $user->getKey(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('employee_deductions')->insert([
+            'client_id' => $client->getKey(), 'deduction_period_id' => $period, 'employee_id' => $employee->getKey(),
+            'bpjs_health_amount' => $amount, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    $this->actingAs($user)
+        ->withSession(['current_client_id' => $client->getKey()])
+        ->getJson(route('reports.payroll').'?draw=1&start=0&length=10&period=2026-08')
+        ->assertOk()
+        ->assertJsonPath('data.0.bpjs_health', 25000)
+        ->assertJsonPath('data.0.net_salary', 475000);
 });

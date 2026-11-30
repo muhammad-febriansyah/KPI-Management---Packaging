@@ -93,7 +93,7 @@ it('does not re-notify an employee already assigned when assign is called again'
     Notification::assertSentToTimes($employeeUser, RealizationAssigned::class, 1);
 });
 
-it('notifies super admins when an employee submits their work result', function () {
+it('does not notify super admins when an employee is refused editing a work result', function () {
     Notification::fake();
     $admin = User::factory()->superAdmin()->create();
     $otherAdmin = User::factory()->superAdmin()->create();
@@ -119,11 +119,10 @@ it('notifies super admins when an employee submits their work result', function 
     ]);
 
     $this->actingAs($employeeUser)->withSession(['current_client_id' => $client->getKey()])
-        ->putJson(route('realizations.update', $realizationId), ['total_output' => 25, 'start_time' => '08:30', 'end_time' => '16:30']);
+        ->putJson(route('realizations.update', $realizationId), ['total_output' => 25, 'start_time' => '08:30', 'end_time' => '16:30'])
+        ->assertForbidden();
 
-    Notification::assertSentTo($admin, RealizationSubmitted::class);
-    Notification::assertSentTo($otherAdmin, RealizationSubmitted::class);
-    Notification::assertNotSentTo($employeeUser, RealizationSubmitted::class);
+    Notification::assertNotSentTo([$admin, $otherAdmin, $employeeUser], RealizationSubmitted::class);
 });
 
 it('lets a user mark their own notification as read but not another user\'s', function () {

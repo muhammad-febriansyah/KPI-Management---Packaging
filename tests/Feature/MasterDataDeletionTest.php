@@ -42,7 +42,7 @@ it('returns 409 and keeps a master record that a product still references', func
 })->with([
     'unit' => ['units.destroy', 'unit_id', 'Satuan tidak dapat dihapus karena masih dipakai pada produk.'],
     'group' => ['groups.destroy', 'group_id', 'Group tidak dapat dihapus karena masih dipakai pada produk atau karyawan.'],
-    'cost center' => ['cost-centers.destroy', 'cost_center_id', 'Cost center tidak dapat dihapus karena masih dipakai pada produk.'],
+    'cost center' => ['cost-centers.destroy', 'cost_center_id', 'Cost center tidak dapat dihapus karena masih dipakai pada produk atau realisasi.'],
 ]);
 
 it('deletes a master record that no product references', function (string $route, string $model) {

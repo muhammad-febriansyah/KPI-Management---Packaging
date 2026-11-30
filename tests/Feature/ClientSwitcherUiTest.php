@@ -19,7 +19,7 @@ function switcherTestRole(): Role
     return $role;
 }
 
-it('shows the client switcher to a super admin with multiple clients', function () {
+it('does not show a global client switcher to a super admin with multiple clients', function () {
     $user = User::factory()->superAdmin()->create();
     $active = Client::factory()->create(['name' => 'PT Satu']);
     $other = Client::factory()->create(['name' => 'PT Dua']);
@@ -29,8 +29,8 @@ it('shows the client switcher to a super admin with multiple clients', function 
         ->get(route('products.index'));
 
     $response->assertOk()
-        ->assertSee('data-client-switcher', false)
-        ->assertSee('value="'.$active->getKey().'" selected', false)
+        ->assertDontSee('data-client-switcher', false)
+        ->assertSee('data-product-client-filter', false)
         ->assertSee('value="'.$other->getKey().'">'.$other->code.' — '.$other->name.'</option>', false);
 });
 
@@ -46,7 +46,7 @@ it('hides the switcher when the user reaches only one client', function () {
     $response->assertOk()->assertDontSee('data-client-switcher', false);
 });
 
-it('does not offer a client the user has no access to', function () {
+it('names no other client to a user assigned to several', function () {
     $user = User::factory()->create();
     $reachable = Client::factory()->create(['name' => 'PT Terjangkau']);
     $alsoReachable = Client::factory()->create(['name' => 'PT Juga Terjangkau']);
@@ -59,7 +59,7 @@ it('does not offer a client the user has no access to', function () {
         ->get(route('products.index'));
 
     $response->assertOk()
-        ->assertSee('data-client-switcher', false)
-        ->assertSee($alsoReachable->name)
+        ->assertDontSee('data-client-switcher', false)
+        ->assertDontSee($alsoReachable->name)
         ->assertDontSee($otherClient->name);
 });

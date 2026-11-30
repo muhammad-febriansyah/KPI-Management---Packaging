@@ -449,7 +449,7 @@ const refreshMasterSelectOptions = async () => {
             const tomSelect = select.tomselect;
             const current = tomSelect.getValue();
             tomSelect.clearOptions();
-            results.forEach((item) => tomSelect.addOption({ value: String(item.id), text: item.text }));
+            results.forEach((item) => tomSelect.addOption({ [tomSelect.settings.valueField]: String(item.id), [tomSelect.settings.labelField]: item.text }));
             tomSelect.refreshOptions(false);
             if (current && results.some((item) => String(item.id) === current)) {
                 tomSelect.setValue(current, true);
@@ -560,7 +560,8 @@ const initializeServerTables = () => {
             ajax: { url: `/${resource}`, dataSrc: 'data', data: (params) => { if (auditFilters) { params.date_from = auditFilters.querySelector('[data-audit-date-from]')?.value; params.date_to = auditFilters.querySelector('[data-audit-date-to]')?.value; params.action = auditFilters.querySelector('[data-audit-action]')?.value; } if (workFilters) { params.date_from = workFilters.querySelector('[data-work-date-from]')?.value; params.date_to = workFilters.querySelector('[data-work-date-to]')?.value; } if (payrollFilters) { params.period = payrollFilters.querySelector('[data-payroll-period]')?.value; } if (invoiceFilters) { params.period = invoiceFilters.querySelector('[data-invoice-period]')?.value; params.shift_id = invoiceFilters.querySelector('[data-invoice-shift]')?.value; params.cost_center_id = invoiceFilters.querySelector('[data-invoice-cost-center]')?.value; params.sku = invoiceFilters.querySelector('[data-invoice-sku]')?.value; params.batch_no = invoiceFilters.querySelector('[data-invoice-batch]')?.value; } if (productFilters) { params.client_id = productFilters.querySelector('[data-product-client-filter]')?.value ?? ''; } if (employeeFilters) { params.client_id = employeeFilters.querySelector('[data-employee-client-filter]')?.value ?? ''; } if (resource === 'settings/access') { params.client_filter = new URLSearchParams(window.location.search).get('client_filter') ?? ''; } return params; } },
             pageLength: 10,
             pagingType: 'simple_numbers',
-            order: [[1, 'asc']],
+            // Newest first; deductions and invoices open in the order the server chooses.
+            order: ['deductions', 'invoices'].includes(resource) ? [] : [[1, ['reports/work', 'realizations'].includes(resource) ? 'desc' : 'asc']],
             search: { search: initialSearch },
             columns: [{ data: null, orderable: false, searchable: false, className: hasRealizationBulkDelete ? 'w-24 px-3 py-4 text-slate-500' : 'w-14 px-5 py-4 text-slate-500', render: (_data, _type, row, meta) => { const number = Number(meta?.row ?? 0) + Number(meta?.settings?._iDisplayStart ?? meta?.settings?._displayStart ?? 0) + 1; return hasRealizationBulkDelete ? `<div class="flex items-center gap-3"><input type="checkbox" data-realization-select value="${row.id}" class="size-4 rounded border-line accent-primary-600" aria-label="Pilih realisasi"><span>${number}</span></div>` : number; } }, ...(resource === 'groups' ? [
                 { data: 'code' }, { data: 'name' }, { data: 'client_name', orderable: false, searchable: false }, { data: 'status' }, { data: 'action', orderable: false, searchable: false },
@@ -576,21 +577,11 @@ const initializeServerTables = () => {
                 { data: 'work_date' }, { data: 'shift_name' }, { data: 'batch_label' }, { data: 'sku_snapshot' }, { data: 'product_label' }, { data: 'total_output' }, { data: 'total_price' }, { data: 'assignment_count' }, { data: 'action', orderable: false, searchable: false },
             ] : resource === 'reports/work' ? [
                 { data: 'work_date' }, { data: 'employee_no' }, { data: 'sim_id' }, { data: 'full_name' }, { data: 'shift_name' }, { data: 'sku_snapshot' }, { data: 'product_name' },
-                { data: 'target', orderable: false, searchable: false }, { data: 'target_price', orderable: false, searchable: false },
-                { data: 'actual' }, { data: 'actual_price', orderable: false, searchable: false },
-                { data: 'status', orderable: false, searchable: false, render: (value) => {
-                    const statusStyles = {
-                        'Tercapai': 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
-                        'Belum tercapai': 'bg-rose-50 text-rose-700 ring-rose-600/20',
-                        'Belum dapat dinilai': 'bg-slate-100 text-slate-600 ring-slate-500/20',
-                    };
-                    const label = value ?? 'Belum dapat dinilai';
-
-                    return `<span class="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusStyles[label] ?? statusStyles['Belum dapat dinilai']}">${label}</span>`;
-                } },
+                { data: 'duration_minutes', searchable: false }, { data: 'qty_total' }, { data: 'qty', searchable: false },
+                { data: 'po_amount', searchable: false, className: 'whitespace-nowrap' }, { data: 'employee_amount', searchable: false, className: 'whitespace-nowrap' },
                 { data: 'description', defaultContent: '—' },
             ] : resource === 'invoices' ? [
-                { data: 'invoice' }, { data: 'period' }, { data: 'shift' }, { data: 'sku' }, { data: 'cost_center' }, { data: 'batch' }, { data: 'qty' }, { data: 'unit' }, { data: 'manpower' }, { data: 'po_price' }, { data: 'amount_po' },
+                { data: 'invoice', orderable: false }, { data: 'period' }, { data: 'shift' }, { data: 'sku' }, { data: 'cost_center' }, { data: 'batch' }, { data: 'qty' }, { data: 'unit' }, { data: 'manpower' }, { data: 'po_price' }, { data: 'amount_po' },
             ] : resource === 'reports/payroll' ? [
                 { data: 'employee_no' }, { data: 'sim_id', defaultContent: '—' }, { data: 'full_name' }, { data: 'gender' }, { data: 'attendance_days' },
                 { data: 'net_salary', orderable: false, searchable: false, render: (value) => `Rp ${Number(value ?? 0).toLocaleString('id-ID')}` },
@@ -608,7 +599,8 @@ const initializeServerTables = () => {
                 { data: 'uniform_amount', render: (value) => `Rp ${Number(value ?? 0).toLocaleString('id-ID')}` },
                 { data: 'equipment_amount', render: (value) => `Rp ${Number(value ?? 0).toLocaleString('id-ID')}` },
                 { data: 'meal_amount', render: (value) => `Rp ${Number(value ?? 0).toLocaleString('id-ID')}` },
-                { data: 'bpjs_health' }, { data: 'bpjs_employment' }, { data: 'salary_advance_type' },
+                { data: 'bpjs_health', render: (value) => `Rp ${Number(value ?? 0).toLocaleString('id-ID')}` },
+                { data: 'bpjs_employment' }, { data: 'salary_advance_type' },
                 { data: 'salary_advance_value', render: (value, _type, row) => row.salary_advance_type === 'Percentage' ? `${Number(value ?? 0).toLocaleString('id-ID')}%` : row.salary_advance_type === 'Fixed' ? `Rp ${Number(value ?? 0).toLocaleString('id-ID')}` : '—' },
                 { data: 'correction_minus', render: (value) => `Rp ${Number(value ?? 0).toLocaleString('id-ID')}` },
                 { data: 'correction_plus', render: (value) => `Rp ${Number(value ?? 0).toLocaleString('id-ID')}` },
@@ -947,13 +939,13 @@ const initializeUserCreateModal = () => {
 
         const clientSelect = form.querySelector('[data-user-create-section="admin"] select[name="client_id"]');
         if (role === 'admin' && clientSelect?.tomselect && item.client_id) {
-            clientSelect.tomselect.addOption({ value: String(item.client_id), text: item.client_text ?? String(item.client_id) });
+            clientSelect.tomselect.addOption({ [clientSelect.tomselect.settings.valueField]: String(item.client_id), text: item.client_text ?? String(item.client_id) });
             clientSelect.tomselect.setValue(String(item.client_id), true);
         }
 
         const employeeSelect = form.querySelector('[data-user-create-section="employee"] select[name="employee_id"]');
         if ((role === 'leader' || role === 'employee') && employeeSelect?.tomselect && item.employee_id) {
-            employeeSelect.tomselect.addOption({ value: String(item.employee_id), text: item.employee_text ?? String(item.employee_id) });
+            employeeSelect.tomselect.addOption({ [employeeSelect.tomselect.settings.valueField]: String(item.employee_id), text: item.employee_text ?? String(item.employee_id) });
             employeeSelect.tomselect.setValue(String(item.employee_id), true);
             employeeSelect.tomselect.disable();
             showEmployeeIdentity(item.username, item.sim_id);
@@ -1220,7 +1212,6 @@ const initializeInvoiceReport = () => {
     const fromInput = filters?.querySelector('[data-invoice-report-from]');
     const toInput = filters?.querySelector('[data-invoice-report-to]');
     const exportLink = filters?.querySelector('[data-invoice-report-export]');
-    const total = document.querySelector('[data-invoice-report-total]');
     const exportUrl = exportLink?.getAttribute('href') ?? '';
     const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     const text = (value) => escapeHtml(value || '—');
@@ -1240,16 +1231,17 @@ const initializeInvoiceReport = () => {
         order: [[1, 'desc']],
         columns: [
             { data: null, orderable: false, searchable: false, className: 'px-4 py-3 text-slate-500', render: (_data, _type, _row, meta) => Number(meta?.row ?? 0) + Number(meta?.settings?._iDisplayStart ?? 0) + 1 },
-            { data: 'period', className: 'px-4 py-3 whitespace-nowrap', render: text },
+            { data: 'work_date', className: 'px-4 py-3 whitespace-nowrap', render: text },
             { data: 'sku', className: 'px-4 py-3', render: text },
             { data: 'cost_center', className: 'px-4 py-3', render: text },
+            { data: 'shift', className: 'px-4 py-3', render: text },
             { data: 'qty', searchable: false, className: 'px-4 py-3 text-right whitespace-nowrap', render: text },
             { data: 'unit', className: 'px-4 py-3', render: text },
             { data: 'po_price', searchable: false, className: 'px-4 py-3 text-right whitespace-nowrap', render: text },
-            { data: 'total_po', searchable: false, className: 'px-4 py-3 text-right whitespace-nowrap font-medium text-slate-900', render: text },
+            { data: 'employee_count', searchable: false, className: 'px-4 py-3 text-right whitespace-nowrap', render: (value) => escapeHtml(value ?? 0) },
         ],
         language: {
-            searchPlaceholder: 'Cari periode, SKU, atau cost center',
+            searchPlaceholder: 'Cari tanggal, SKU, cost center, atau shift',
             search: '',
             lengthMenu: 'Tampilkan _MENU_ data',
             info: 'Menampilkan _START_–_END_ dari _TOTAL_ data',
@@ -1261,7 +1253,6 @@ const initializeInvoiceReport = () => {
             paginate: { next: 'Berikutnya', previous: 'Sebelumnya' },
         },
     });
-    dataTable.on('xhr', () => { if (total) total.textContent = dataTable.ajax.json()?.summary?.total_po ?? 'Rp 0'; });
     filters?.querySelector('[data-invoice-report-submit]')?.addEventListener('click', () => {
         syncExportLink();
         dataTable.ajax.reload();
@@ -1806,7 +1797,8 @@ const initializeMasterModal = ({ name, plural, fields, confirmTitle, successCrea
 
         if (!tomSelect.options[normalizedValue]) {
             const labelField = `${field.replace(/_id$/, '')}_name`;
-            tomSelect.addOption({ value: normalizedValue, text: item?.[labelField] ?? normalizedValue });
+            // Remote selects key their options by id, static ones by value.
+            tomSelect.addOption({ [tomSelect.settings.valueField]: normalizedValue, [tomSelect.settings.labelField]: item?.[labelField] ?? normalizedValue });
         }
 
         tomSelect.setValue(normalizedValue, true);
@@ -1844,6 +1836,9 @@ const initializeMasterModal = ({ name, plural, fields, confirmTitle, successCrea
         });
         form.querySelectorAll('[data-required-on-create]').forEach((input) => {
             input.required = !item;
+        });
+        form.querySelectorAll('[data-hidden-on-create]').forEach((field) => {
+            field.hidden = !item;
         });
         form.querySelectorAll('[data-readonly-on-create]').forEach((input) => {
             input.readOnly = !item;
@@ -1982,9 +1977,9 @@ const initializeActionButtonStyles = () => {
 
 const initializeRealizationProductPreview = () => {
     const select = document.querySelector('[data-product-select]');
-    const nameInput = document.querySelector('[data-product-name]');
-    const unitInput = document.querySelector('[data-product-unit]');
-    const estimateInput = document.querySelector('[data-product-estimate]');
+    const nameInput = document.querySelector('input[data-product-name]');
+    const unitInput = document.querySelector('input[data-product-unit]');
+    const estimateInput = document.querySelector('input[data-product-estimate]');
     const unitLabel = document.querySelector('[data-product-unit-label]');
 
     if (!select || !nameInput) {
@@ -2025,6 +2020,9 @@ const initializeRealizationProductPreview = () => {
         draft.shift_text = shiftSelect?.tomselect?.options?.[draft.shift_id]?.text
             ?? shiftSelect?.selectedOptions[0]?.textContent?.trim()
             ?? '';
+        const shiftOption = shiftSelect?.tomselect?.options?.[draft.shift_id];
+        draft.shift_start_time = shiftOption?.start_time ?? '';
+        draft.shift_end_time = shiftOption?.end_time ?? '';
         try {
             sessionStorage.setItem('realization-create-draft', JSON.stringify(draft));
         } catch {
@@ -2066,12 +2064,33 @@ const initializeRealizationProductPreview = () => {
 
         const shiftField = document.querySelector('[data-realization-form] [name="shift_id"]');
         if (shiftField?.tomselect && draft.shift_id && draft.shift_text) {
-            shiftField.tomselect.addOption({ id: String(draft.shift_id), text: draft.shift_text });
+            shiftField.tomselect.addOption({ id: String(draft.shift_id), text: draft.shift_text, start_time: draft.shift_start_time, end_time: draft.shift_end_time });
             shiftField.tomselect.setValue(String(draft.shift_id), true);
         }
     } catch {
         sessionStorage.removeItem('realization-create-draft');
     }
+};
+
+// Choosing a shift fills the working hours from the shift master; they stay editable. The edit
+// page's saved hours are kept until the user picks another shift.
+const initializeRealizationShiftTimes = () => {
+    const form = document.querySelector('[data-realization-form], [data-realization-edit-form]');
+    const select = form?.querySelector('select[name="shift_id"]');
+    const startInput = form?.querySelector('input[name="start_time"]');
+    const endInput = form?.querySelector('input[name="end_time"]');
+
+    if (!select || !startInput || !endInput) return;
+
+    select.addEventListener('change', () => {
+        const option = select.tomselect?.options?.[select.value];
+        // Remote results use snake_case; a server-rendered option exposes its data attributes.
+        const startTime = option?.start_time ?? option?.shiftStart;
+        const endTime = option?.end_time ?? option?.shiftEnd;
+
+        if (startTime) startInput.value = startTime;
+        if (endTime) endInput.value = endTime;
+    });
 };
 
 const initializeRealizationBatchNumber = () => {
@@ -3110,6 +3129,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initializeMasterModal({ name: 'product', plural: 'products', fields: ['client_id', 'sku', 'name', 'unit_id', 'group_id', 'cost_center_id', 'po_price', 'employee_rate', 'estimated_output_per_hour', 'status'], confirmTitle: 'produk', successCreate: 'Produk berhasil ditambahkan.', successUpdate: 'Produk berhasil diperbarui.' });
     initializeMasterModal({ name: 'client', plural: 'clients', fields: ['code', 'name', 'account_name', 'login_username', 'login_email', 'password', 'password_confirmation', 'status'], confirmTitle: 'client', successCreate: 'Client dan akun login berhasil ditambahkan.', successUpdate: 'Client dan akun login berhasil diperbarui.' });
     initializeRealizationProductPreview();
+    initializeRealizationShiftTimes();
     initializeRealizationBatchNumber();
     initializeRealizationPricePreview();
     initializeRealizationAssignments();

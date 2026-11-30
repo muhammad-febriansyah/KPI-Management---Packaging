@@ -20,7 +20,7 @@ it('stores a deduction when the optional amounts are left blank', function () {
             'uniform_amount' => '10000',
             'equipment_amount' => '',
             'meal_amount' => '',
-            'bpjs_health_percent' => '',
+            'bpjs_health_amount' => '',
             'bpjs_employment_percent' => '',
             'salary_advance_value' => '',
             'correction_minus' => '',
@@ -34,6 +34,7 @@ it('stores a deduction when the optional amounts are left blank', function () {
         'uniform_amount' => 10000,
         'equipment_amount' => 0,
         'meal_amount' => 0,
+        'bpjs_health_amount' => 0,
     ]);
 });
 

@@ -19,7 +19,7 @@ trait NormalizesDeductionAmounts
         'uniform_amount',
         'equipment_amount',
         'meal_amount',
-        'bpjs_health_percent',
+        'bpjs_health_amount',
         'bpjs_employment_percent',
         'salary_advance_value',
         'correction_minus',

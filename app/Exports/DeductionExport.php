@@ -8,11 +8,12 @@ use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
+use Maatwebsite\Excel\Concerns\WithStrictNullComparison;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class DeductionExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping, WithStyles
+class DeductionExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping, WithStrictNullComparison, WithStyles
 {
     public function __construct(private readonly int $clientId) {}
 
@@ -34,7 +35,7 @@ class DeductionExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMa
     /** @return array<int, string> */
     public function headings(): array
     {
-        return ['Bulan', 'Minggu', 'No Karyawan', 'Nama Lengkap', 'Potongan Seragam', 'Potongan Perlengkapan', 'Potongan Uang Makan', 'BPJS Kesehatan Persen', 'BPJS Ketenagakerjaan Persen', 'Tipe DP Gaji', 'Nilai DP Gaji', 'Koreksi Pengurangan', 'Koreksi Penambahan', 'Catatan'];
+        return ['Bulan', 'Minggu', 'No Karyawan', 'Nama Lengkap', 'Potongan Seragam', 'Potongan Perlengkapan', 'Potongan Uang Makan', 'BPJS Kesehatan', 'BPJS Ketenagakerjaan Persen', 'Tipe DP Gaji', 'Nilai DP Gaji', 'Koreksi Pengurangan', 'Koreksi Penambahan', 'Catatan'];
     }
 
     /** @return array<int, mixed> */
@@ -48,7 +49,7 @@ class DeductionExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMa
             $deduction->uniform_amount,
             $deduction->equipment_amount,
             $deduction->meal_amount,
-            (float) $deduction->bpjs_health_percent,
+            $deduction->bpjs_health_amount,
             (float) $deduction->bpjs_employment_percent,
             $deduction->salary_advance_type,
             (float) $deduction->salary_advance_value,

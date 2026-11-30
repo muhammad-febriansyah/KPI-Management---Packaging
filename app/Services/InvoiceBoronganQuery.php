@@ -15,6 +15,7 @@ class InvoiceBoronganQuery
         ?int $costCenterId = null,
         ?string $sku = null,
         ?string $batchNo = null,
+        bool $ordered = true,
     ): Builder {
         $assignmentCounts = DB::table('realization_employees as assignment')
             ->select([
@@ -32,7 +33,7 @@ class InvoiceBoronganQuery
                     ->on('products.client_id', '=', 'realization.client_id');
             })
             ->leftJoin('cost_centers', function ($join): void {
-                $join->on('cost_centers.id', '=', 'products.cost_center_id')
+                $join->on('cost_centers.id', '=', DB::raw('COALESCE(realization.cost_center_id, products.cost_center_id)'))
                     ->on('cost_centers.client_id', '=', 'realization.client_id');
             })
             ->leftJoin('batches', function ($join): void {
@@ -65,13 +66,10 @@ class InvoiceBoronganQuery
                 'batches.batch_no',
                 'realization.unit_name_snapshot',
                 'products.po_price',
-            ])
-            ->orderByDesc('period')
-            ->orderBy('shift')
-            ->orderBy('sku');
+            ]);
 
         if ($period !== null) {
-            $month = Carbon::createFromFormat('Y-m', $period);
+            $month = Carbon::createFromFormat('!Y-m', $period);
             $query->whereBetween('realization.work_date', [
                 $month->copy()->startOfMonth()->toDateString(),
                 $month->copy()->endOfMonth()->toDateString(),
@@ -83,7 +81,7 @@ class InvoiceBoronganQuery
         }
 
         if ($costCenterId !== null) {
-            $query->where('products.cost_center_id', $costCenterId);
+            $query->where('cost_centers.id', $costCenterId);
         }
 
         if ($sku !== null && $sku !== '') {
@@ -94,6 +92,9 @@ class InvoiceBoronganQuery
             $query->where('batches.batch_no', 'like', "%{$batchNo}%");
         }
 
-        return $query;
+        // A DataTable adds the column the user clicked, so it asks for the unordered query.
+        return $ordered
+            ? $query->orderByDesc('period')->orderBy('shift')->orderBy('sku')
+            : $query;
     }
 }

@@ -64,7 +64,8 @@ it('shows a read-only employee ID and an editable SIM ID in the employee master 
         ->assertSee('name="email"', false)
         ->assertSee('name="employee_no" readonly', false)
         ->assertSee('name="sim_id" maxlength="100" required', false)
-        ->assertSee('name="email" autocomplete="email" required', false)
+        ->assertSee('<span>Email</span><input type="email" name="email" autocomplete="email" placeholder', false)
+        ->assertDontSee('name="email" autocomplete="email" required', false)
         ->assertSee('class="grid gap-2 text-sm font-semibold sm:col-span-2"><span>Status karyawan', false)
         ->assertDontSee('name="password"', false)
         ->assertSee('Password default: tanggal lahir dengan format ddmmyyyy.', false)
@@ -198,30 +199,83 @@ it('creates an employee account that can log in with the generated id', function
     $this->assertAuthenticatedAs(User::query()->findOrFail($employee->user_id));
 });
 
-it('requires SIM ID and email when storing an employee', function () {
+it('requires SIM ID when storing an employee', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create();
 
     $response = $this->actingAs($user)
         ->withSession(['current_client_id' => $client->getKey()])
-        ->postJson(route('employees.store'), validEmployeePayload(['sim_id' => '', 'email' => '']));
+        ->postJson(route('employees.store'), validEmployeePayload(['sim_id' => '']));
 
-    $response->assertInvalid(['sim_id', 'email']);
+    $response->assertInvalid(['sim_id']);
     $this->assertDatabaseCount('employees', 0);
 });
 
-it('requires SIM ID and email when updating an employee', function () {
+it('requires SIM ID when updating an employee', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create();
     $employee = Employee::factory()->create(['client_id' => $client->getKey(), 'sim_id' => 'SIM-LAMA', 'email' => 'lama@example.com']);
 
     $response = $this->actingAs($user)
         ->withSession(['current_client_id' => $client->getKey()])
-        ->putJson(route('employees.update', $employee), validEmployeePayload(['sim_id' => '', 'email' => '']));
+        ->putJson(route('employees.update', $employee), validEmployeePayload(['sim_id' => '']));
 
-    $response->assertInvalid(['sim_id', 'email']);
+    $response->assertInvalid(['sim_id']);
     $this->assertDatabaseHas('employees', ['id' => $employee->getKey(), 'sim_id' => 'SIM-LAMA', 'email' => 'lama@example.com']);
 });
+
+it('creates several employees without an email that can still log in with their generated id', function () {
+    $admin = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+    $group = Group::factory()->create(['client_id' => $client->getKey()]);
+    $this->actingAs($admin)->withSession(['current_client_id' => $client->getKey()]);
+
+    foreach (['SIM-A', 'SIM-B'] as $simId) {
+        $this->postJson(route('employees.store'), validEmployeePayload(['sim_id' => $simId, 'email' => '', 'group_id' => $group->getKey()]))
+            ->assertCreated();
+    }
+
+    $employee = Employee::query()->where('sim_id', 'SIM-B')->firstOrFail();
+    expect($employee->email)->toBeNull()
+        ->and($employee->user->email)->toBeNull();
+    $this->assertDatabaseCount('employees', 2);
+
+    $this->post(route('logout'));
+    $this->post(route('login.store'), ['login' => $employee->employee_no, 'password' => '01011995'])
+        ->assertRedirectToRoute('dashboard');
+    $this->assertAuthenticatedAs($employee->user);
+});
+
+it('updates an employee without an email', function () {
+    $admin = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+    $group = Group::factory()->create(['client_id' => $client->getKey()]);
+    $employee = Employee::factory()->create(['client_id' => $client->getKey(), 'email' => null]);
+
+    $this->actingAs($admin)
+        ->withSession(['current_client_id' => $client->getKey()])
+        ->putJson(route('employees.update', $employee), validEmployeePayload(['email' => '', 'group_id' => $group->getKey()]))
+        ->assertOk();
+
+    $this->assertDatabaseHas('employees', ['id' => $employee->getKey(), 'full_name' => 'Ananda Julian', 'email' => null]);
+});
+
+it('still rejects a malformed or already used employee email', function (string $email) {
+    $admin = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+    $group = Group::factory()->create(['client_id' => $client->getKey()]);
+    User::factory()->create(['email' => 'terpakai@example.com']);
+
+    $this->actingAs($admin)
+        ->withSession(['current_client_id' => $client->getKey()])
+        ->postJson(route('employees.store'), validEmployeePayload(['email' => $email, 'group_id' => $group->getKey()]))
+        ->assertInvalid(['email']);
+
+    $this->assertDatabaseCount('employees', 0);
+})->with([
+    'malformed' => 'bukan-email',
+    'already used' => 'terpakai@example.com',
+]);
 
 it('increments employee IDs across clients while preserving their manual SIM IDs', function () {
     $admin = User::factory()->superAdmin()->create();
@@ -320,6 +374,7 @@ it('preserves leader role when employee group changes', function () {
     $client = Client::factory()->create();
     $leader = User::factory()->create();
     $leaderRole = Role::query()->firstOrCreate(['code' => 'leader'], ['name' => 'Leader']);
+    $leaderRole->permissions()->syncWithoutDetaching([Permission::query()->firstOrCreate(['code' => 'menu.dashboard'], ['name' => 'Menu: Dashboard'])->getKey()]);
     $leader->clients()->attach($client, ['role_id' => $leaderRole->getKey(), 'is_default' => true, 'status' => 'active']);
     $oldGroup = Group::factory()->create(['client_id' => $client->getKey(), 'name' => 'Group Lama']);
     $newGroup = Group::factory()->create(['client_id' => $client->getKey(), 'name' => 'Group Baru']);

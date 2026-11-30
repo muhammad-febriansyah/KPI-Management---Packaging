@@ -35,7 +35,7 @@ it('keeps the product index responsive on narrow screens', function () {
 
 it('includes related names and rates in detail and edit payloads for the datatable', function () {
     $user = User::factory()->superAdmin()->create();
-    $client = Client::factory()->create();
+    $client = Client::factory()->create(['name' => 'PT Produk Uji']);
     $unit = Unit::factory()->create(['client_id' => $client->id, 'name' => 'Karton']);
     $group = Group::factory()->create(['client_id' => $client->id, 'name' => 'Group A']);
     $costCenter = CostCenter::factory()->create(['client_id' => $client->id, 'name' => 'CC Produksi']);
@@ -166,6 +166,22 @@ it('renders active product master options in the product form', function () {
         ->assertSee('value="'.$unit->getKey().'">'.$unit->name.'</option>', false)
         ->assertSee('value="'.$group->getKey().'">'.$group->name.'</option>', false)
         ->assertSee('value="'.$costCenter->getKey().'">'.$costCenter->name.'</option>', false);
+});
+
+it('hides group and cost center when adding a product but keeps them in the edit form', function () {
+    $user = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+
+    $html = $this->actingAs($user)
+        ->withSession(['current_client_id' => $client->getKey()])
+        ->get(route('products.index'))
+        ->assertOk()
+        ->getContent();
+
+    expect($html)
+        ->toMatch('/<label data-hidden-on-create hidden[^>]*><span>Group<\/span><select name="group_id"/')
+        ->toMatch('/<label data-hidden-on-create hidden[^>]*><span>Cost center<\/span><select name="cost_center_id"/')
+        ->and(substr_count($html, 'data-hidden-on-create'))->toBe(2);
 });
 
 it('loads product master options for the selected client', function () {
@@ -365,4 +381,20 @@ it('updates a product without changing its client ownership', function () {
         'name' => 'Nama Baru',
         'status' => 'inactive',
     ]);
+});
+
+it('stores and updates a product whose prices are left blank', function () {
+    $user = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+    $blank = ['client_id' => $client->getKey(), 'sku' => 'SKU-BLANK', 'name' => 'Harga Kosong', 'po_price' => '', 'employee_rate' => '', 'estimated_output_per_hour' => '', 'status' => 'active'];
+    $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()]);
+
+    $this->postJson(route('products.store'), $blank)->assertCreated();
+    $product = Product::query()->where('sku', 'SKU-BLANK')->firstOrFail();
+    expect((float) $product->po_price)->toBe(0.0)
+        ->and((float) $product->employee_rate)->toBe(0.0);
+
+    $product->update(['po_price' => 500]);
+    $this->putJson(route('products.update', $product), $blank)->assertOk();
+    expect((float) $product->fresh()->po_price)->toBe(0.0);
 });

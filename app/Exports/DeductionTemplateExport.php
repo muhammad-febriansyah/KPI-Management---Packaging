@@ -39,7 +39,7 @@ class DeductionTemplateExport implements FromArray, ShouldAutoSize, WithColumnFo
     /** @return array<int, string> */
     public function headings(): array
     {
-        return ['Kode Klien', 'Bulan', 'Minggu', 'No Karyawan', 'Nama Lengkap', 'Potongan Seragam', 'Potongan Perlengkapan Kerja', 'Potongan Uang Makan', 'BPJS Kesehatan Persen', 'BPJS Ketenagakerjaan Persen', 'Tipe DP Gaji', 'Nilai DP Gaji', 'Koreksi Pengurangan', 'Koreksi Penambahan', 'Catatan'];
+        return ['Kode Klien', 'Bulan', 'Minggu', 'No Karyawan', 'Nama Lengkap', 'Potongan Seragam', 'Potongan Perlengkapan Kerja', 'Potongan Uang Makan', 'BPJS Kesehatan', 'BPJS Ketenagakerjaan Persen', 'Tipe DP Gaji', 'Nilai DP Gaji', 'Koreksi Pengurangan', 'Koreksi Penambahan', 'Catatan'];
     }
 
     /** @return array<string, string> */
@@ -69,7 +69,7 @@ class DeductionTemplateExport implements FromArray, ShouldAutoSize, WithColumnFo
             'F1' => 'Nominal rupiah, dapat ditulis seperti 25000 atau Rp 25.000.',
             'G1' => 'Nominal rupiah, dapat ditulis seperti 25000 atau Rp 25.000.',
             'H1' => 'Nominal rupiah, dapat ditulis seperti 25000 atau Rp 25.000.',
-            'I1' => 'Persen. Contoh: 1 atau 1%.',
+            'I1' => 'Nominal rupiah, bukan persen. Dapat ditulis seperti 25000 atau Rp 25.000.',
             'J1' => 'Persen. Contoh: 2 atau 2%.',
             'K1' => 'Kosongkan, fixed, atau percentage.',
             'L1' => 'Nilai DP gaji sesuai tipe pada kolom sebelumnya.',

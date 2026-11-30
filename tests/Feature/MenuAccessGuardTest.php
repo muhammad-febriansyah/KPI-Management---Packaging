@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Client;
+use App\Models\Employee;
 use App\Models\Group;
 use App\Models\Permission;
 use App\Models\Product;
@@ -160,6 +161,7 @@ it('blocks direct mutation endpoints when the matching menu is not granted', fun
 
     $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()])->post(route('deductions.store'), [
         'month' => '2026-09',
+        'employee_ids' => [Employee::factory()->create(['client_id' => $client->getKey()])->getKey()],
     ])->assertForbidden();
 });
 

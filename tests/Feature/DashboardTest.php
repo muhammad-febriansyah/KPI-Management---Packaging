@@ -4,6 +4,7 @@ use App\Models\Batch;
 use App\Models\Client;
 use App\Models\Employee;
 use App\Models\Group;
+use App\Models\Permission;
 use App\Models\Product;
 use App\Models\RealizationEmployee;
 use App\Models\Role;
@@ -15,6 +16,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
+function grantDashboard(Role $role): Role
+{
+    $role->permissions()->syncWithoutDetaching([Permission::query()->firstOrCreate(['code' => 'menu.dashboard'], ['name' => 'Menu: Dashboard'])->getKey()]);
+
+    return $role;
+}
+
 it('redirects guests to the login page', function () {
     $response = $this->get(route('dashboard'));
 
@@ -24,7 +32,7 @@ it('redirects guests to the login page', function () {
 it('renders the dashboard with the active client context', function () {
     $user = User::factory()->create(['name' => 'Rani Kusuma']);
     $client = Client::factory()->create(['name' => 'PT Sinar Maju Sejahtera']);
-    $role = Role::factory()->create();
+    $role = grantDashboard(Role::factory()->create());
     $user->clients()->attach($client, [
         'role_id' => $role->getKey(),
         'is_default' => true,
@@ -39,7 +47,7 @@ it('renders the dashboard with the active client context', function () {
         ->assertSee('Tren output bulanan')
         ->assertSee('data-dashboard-output-chart', false)
         ->assertSee('Output per shift bulan ini')
-        ->assertSee('data-dashboard-shift-chart', false)
+        ->assertSee('Belum ada output per shift bulan ini.')
         ->assertDontSee('30 Hari Terakhir')
         ->assertDontSee('Total komplain')
         ->assertDontSee('data-filter-toggle')
@@ -48,18 +56,18 @@ it('renders the dashboard with the active client context', function () {
     expect(session('current_client_id'))->toBe($client->getKey());
 });
 
-it('renders the dashboard for an authenticated user without a client', function () {
+it('forbids the dashboard to a user without a client, who has no menus', function () {
     $user = User::factory()->create();
 
     $response = $this->actingAs($user)->get(route('dashboard'));
 
-    $response->assertOk()->assertViewHas('currentClient', null);
+    $response->assertForbidden();
 });
 
 it('gives an employee-role user their own scoped dashboard', function () {
     $user = User::factory()->create();
     $client = Client::factory()->create();
-    $employeeRole = Role::query()->firstOrCreate(['code' => 'employee'], ['name' => 'Karyawan']);
+    $employeeRole = grantDashboard(Role::query()->firstOrCreate(['code' => 'employee'], ['name' => 'Karyawan']));
     $user->clients()->attach($client, ['role_id' => $employeeRole->getKey(), 'is_default' => true, 'status' => 'active']);
 
     $response = $this->actingAs($user)->get(route('dashboard'));
@@ -82,7 +90,7 @@ it('gives an employee-role user their own scoped dashboard', function () {
 it('gives a leader an operational dashboard separate from employee dashboard', function () {
     $user = User::factory()->create();
     $client = Client::factory()->create();
-    $leaderRole = Role::query()->firstOrCreate(['code' => 'leader'], ['name' => 'Leader']);
+    $leaderRole = grantDashboard(Role::query()->firstOrCreate(['code' => 'leader'], ['name' => 'Leader']));
     $user->clients()->attach($client, ['role_id' => $leaderRole->getKey(), 'is_default' => true, 'status' => 'active']);
 
     $response = $this->actingAs($user)->get(route('dashboard'));
@@ -104,7 +112,7 @@ it('limits leader dashboard metrics and charts to the leader group', function ()
     $client = Client::factory()->create();
     $leaderGroup = Group::factory()->recycle($client)->create(['name' => 'Area A']);
     $otherGroup = Group::factory()->recycle($client)->create(['name' => 'Area B']);
-    $leaderRole = Role::query()->firstOrCreate(['code' => 'leader'], ['name' => 'Leader']);
+    $leaderRole = grantDashboard(Role::query()->firstOrCreate(['code' => 'leader'], ['name' => 'Leader']));
     $user->clients()->attach($client, ['role_id' => $leaderRole->getKey(), 'is_default' => true, 'status' => 'active']);
     Employee::factory()->recycle($client)->create(['user_id' => $user->getKey(), 'group_id' => $leaderGroup->getKey()]);
     $areaEmployee = Employee::factory()->recycle($client)->create(['group_id' => $leaderGroup->getKey()]);

@@ -19,13 +19,13 @@ it('renders the rupiah input component on the product master page', function () 
     $response->assertSee('name="po_price"', false);
 });
 
-it('renders the rupiah input component on the deductions page', function () {
+it('renders the rupiah input component on the deduction create page', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create();
 
     $response = $this->actingAs($user)
         ->withSession(['current_client_id' => $client->getKey()])
-        ->get(route('deductions.index'));
+        ->get(route('deductions.create'));
 
     $response->assertOk();
     $response->assertSee('data-rupiah-field', false);

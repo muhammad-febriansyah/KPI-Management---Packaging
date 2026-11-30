@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\Client;
+use App\Models\Permission;
+use App\Models\Role;
 use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -52,7 +54,11 @@ it('rejects duplicate unit codes within the same client', function () {
 });
 
 it('does not expose a unit from another client', function () {
-    [$user, $client] = unitClientContext();
+    $client = Client::factory()->create();
+    $role = Role::factory()->create();
+    $role->permissions()->attach(Permission::query()->firstOrCreate(['code' => 'menu.products'], ['name' => 'Menu: Produk']));
+    $user = User::factory()->create();
+    $user->clients()->attach($client, ['role_id' => $role->getKey(), 'is_default' => true, 'status' => 'active']);
     $otherUnit = Unit::factory()->create(['name' => 'Rahasia']);
 
     $response = $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()])

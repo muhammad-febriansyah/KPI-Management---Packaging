@@ -48,15 +48,24 @@ class StoreDeductionPeriodRequest extends FormRequest
             'uniform_amount' => ['nullable', 'numeric', 'min:0'],
             'equipment_amount' => ['nullable', 'numeric', 'min:0'],
             'meal_amount' => ['nullable', 'numeric', 'min:0'],
-            'bpjs_health_percent' => ['nullable', 'numeric', 'between:0,100'],
+            'bpjs_health_amount' => ['nullable', 'numeric', 'min:0'],
             'bpjs_employment_percent' => ['nullable', 'numeric', 'between:0,100'],
             'salary_advance_type' => ['nullable', Rule::in(['fixed', 'percentage'])],
             'salary_advance_value' => ['nullable', 'numeric', 'min:0', Rule::when($this->input('salary_advance_type') === 'percentage', ['max:100'])],
             'correction_minus' => ['nullable', 'numeric', 'min:0'],
             'correction_plus' => ['nullable', 'numeric', 'min:0'],
-            'employee_ids' => ['nullable', 'array'],
+            'employee_ids' => ['required', 'array', 'min:1'],
             'employee_ids.*' => ['integer', 'distinct', Rule::exists('employees', 'id')->where(fn ($q) => $q->where('client_id', $clientId)->where('status', 'active'))],
             'notes' => ['nullable', 'string'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return [
+            'employee_ids.required' => 'Pilih minimal satu karyawan pada tab Karyawan.',
+            'employee_ids.min' => 'Pilih minimal satu karyawan pada tab Karyawan.',
         ];
     }
 
@@ -104,7 +113,7 @@ class StoreDeductionPeriodRequest extends FormRequest
             });
 
             if ($existingEmployeeIds !== []) {
-                $validator->errors()->add('employee_ids', 'Karyawan terpilih sudah memiliki potongan pada kombinasi periode bulan, minggu, dan client tersebut.');
+                $validator->errors()->add('employee_ids', 'Karyawan terpilih sudah memiliki potongan pada kombinasi periode bulan, minggu, dan ID karyawan tersebut.');
             }
         }];
     }

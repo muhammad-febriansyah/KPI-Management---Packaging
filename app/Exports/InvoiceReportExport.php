@@ -8,12 +8,13 @@ use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
+use Maatwebsite\Excel\Concerns\WithStrictNullComparison;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class InvoiceReportExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping, WithStyles
+class InvoiceReportExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping, WithStrictNullComparison, WithStyles
 {
     private int $rowNumber = 0;
 
@@ -31,7 +32,7 @@ class InvoiceReportExport implements FromQuery, ShouldAutoSize, WithHeadings, Wi
     /** @return array<int, string> */
     public function headings(): array
     {
-        return ['No', 'Periode', 'SKU', 'Cost Center', 'Qty', 'Satuan', 'Harga PO', 'Total PO'];
+        return ['No', 'Tanggal', 'SKU', 'Cost Center', 'Shift', 'Qty', 'Satuan', 'Harga PO', 'Jumlah Karyawan'];
     }
 
     /** @return array<int, mixed> */
@@ -39,13 +40,14 @@ class InvoiceReportExport implements FromQuery, ShouldAutoSize, WithHeadings, Wi
     {
         return [
             ++$this->rowNumber,
-            date('m-Y', strtotime($row->period.'-01')),
+            $row->work_date ? date('d/m/Y', strtotime($row->work_date)) : '—',
             $row->sku ?: '—',
             $row->cost_center ?: '—',
+            $row->shift ?: '—',
             (float) $row->qty,
             $row->unit ?: '—',
             (int) round((float) $row->po_price),
-            (int) round((float) $row->total_po),
+            (int) $row->employee_count,
         ];
     }
 
@@ -53,8 +55,8 @@ class InvoiceReportExport implements FromQuery, ShouldAutoSize, WithHeadings, Wi
     public function styles(Worksheet $sheet): array
     {
         $sheet->freezePane('A2');
-        $sheet->setAutoFilter('A1:H1');
-        $sheet->getStyle('A1:H1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->setAutoFilter('A1:I1');
+        $sheet->getStyle('A1:I1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
         return [
             1 => [

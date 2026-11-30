@@ -151,8 +151,6 @@ class ProductController extends Controller
         return Excel::download(new ProductTemplateExport(
             $clientModel,
             Unit::query()->where('client_id', $client->id())->active()->orderBy('code')->first(),
-            Group::query()->where('client_id', $client->id())->active()->orderBy('code')->first(),
-            CostCenter::query()->where('client_id', $client->id())->active()->orderBy('code')->first(),
         ), 'template-master-produk.xlsx');
     }
 
@@ -190,6 +188,7 @@ class ProductController extends Controller
 
     public function update(UpdateProductRequest $request, Product $product, CurrentClientService $client): JsonResponse
     {
+        $this->ensureReachable($request, $product, $client);
         abort_unless($request->user()->canAccessMenu('products', $client->get()), 403);
         Gate::authorize('update', $product);
         $product->update($request->validated());
@@ -199,10 +198,25 @@ class ProductController extends Controller
 
     public function destroy(Request $request, Product $product, CurrentClientService $client): JsonResponse
     {
+        $this->ensureReachable($request, $product, $client);
         abort_unless($request->user()->canAccessMenu('products', $client->get()), 403);
         Gate::authorize('delete', $product);
         $this->deleteRestricted($product, 'Produk tidak dapat dihapus karena masih dipakai pada batch atau realisasi kerja.');
 
         return response()->json(['message' => 'Produk berhasil dihapus.']);
+    }
+
+    /**
+     * Route model binding resolves by global id, so hide another client's product before any
+     * check that would confirm it exists.
+     */
+    private function ensureReachable(Request $request, Product $product, CurrentClientService $client): void
+    {
+        abort_unless(
+            $request->user()->is_super_admin
+                ? $client->availableFor($request->user())->contains('id', $product->client_id)
+                : $product->client_id === $client->id(),
+            404,
+        );
     }
 }

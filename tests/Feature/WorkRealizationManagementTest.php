@@ -86,7 +86,7 @@ it('shows the realization create page instead of a modal', function () {
     $response->assertSee('Produk</button>', false);
     $response->assertSee('Foto</button>', false);
     $response->assertSee('Assign</button>', false);
-    $response->assertSee('Lengkapi semua data pada tab Produk dan Assign. Foto bersifat opsional.');
+    $response->assertSee('Lengkapi semua data pada tab Produk dan Assign. Cost center dan foto bersifat opsional.');
     $response->assertSee('Tanggal borongan <span class="text-rose-600" aria-hidden="true">*</span>', false);
     $response->assertSee('Assign karyawan <span class="text-rose-600" aria-hidden="true">*</span>', false);
     $response->assertSee('Upload foto (opsional)');
@@ -350,11 +350,12 @@ it('lets an employee assign a realization to selected employees', function () {
     $this->assertDatabaseHas('realization_employees', ['work_realization_id' => $realization->getKey(), 'employee_id' => $otherEmployee->getKey()]);
 });
 
-it('lets the employee who created a realization assign another employee later', function () {
+it('does not let the leader or employee who created a realization assign another employee later', function (string $roleCode) {
     $user = User::factory()->create();
     $otherUser = User::factory()->create();
     $client = Client::factory()->create();
-    $role = realizationEmployeeRole();
+    $role = Role::query()->firstOrCreate(['code' => $roleCode], ['name' => ucfirst($roleCode)]);
+    $role->permissions()->syncWithoutDetaching([Permission::query()->firstOrCreate(['code' => 'menu.realizations'], ['name' => 'Menu: Realisasi'])->getKey()]);
     $user->clients()->attach($client, ['role_id' => $role->getKey(), 'is_default' => true, 'status' => 'active']);
     $otherUser->clients()->attach($client, ['role_id' => $role->getKey(), 'is_default' => true, 'status' => 'active']);
     $employee = Employee::factory()->create(['client_id' => $client->getKey(), 'user_id' => $user->getKey()]);
@@ -370,8 +371,26 @@ it('lets the employee who created a realization assign another employee later', 
         ->postJson(route('realizations.assign', $realization), ['employee_ids' => [$otherEmployee->getKey()]]);
 
     $createResponse->assertCreated();
-    $assignResponse->assertOk();
-    $this->assertDatabaseHas('realization_employees', ['work_realization_id' => $realization->getKey(), 'employee_id' => $otherEmployee->getKey()]);
+    $assignResponse->assertForbidden();
+    $this->assertDatabaseMissing('realization_employees', ['work_realization_id' => $realization->getKey(), 'employee_id' => $otherEmployee->getKey()]);
+    $this->get(route('realizations.index'))->assertOk()->assertDontSee('data-realization-assign-modal', false);
+})->with(['leader', 'employee']);
+
+it('lets a client admin assign another employee to a saved realization', function () {
+    $client = Client::factory()->create();
+    $admin = User::factory()->create();
+    $role = Role::query()->firstOrCreate(['code' => 'admin'], ['name' => 'Admin']);
+    $role->permissions()->syncWithoutDetaching([Permission::query()->firstOrCreate(['code' => 'menu.realizations'], ['name' => 'Menu: Realisasi'])->getKey()]);
+    $admin->clients()->attach($client, ['role_id' => $role->getKey(), 'is_default' => true, 'status' => 'active']);
+    $employee = Employee::factory()->create(['client_id' => $client->getKey(), 'user_id' => User::factory()->create()->getKey()]);
+    $realization = WorkRealization::query()->create(['client_id' => $client->getKey(), 'created_by' => $admin->getKey()]);
+
+    $this->actingAs($admin)
+        ->withSession(['current_client_id' => $client->getKey()])
+        ->postJson(route('realizations.assign', $realization), ['employee_ids' => [$employee->getKey()]])
+        ->assertOk();
+
+    $this->assertDatabaseHas('realization_employees', ['work_realization_id' => $realization->getKey(), 'employee_id' => $employee->getKey()]);
 });
 
 it('forbids an employee from assigning another employee\'s realization', function () {

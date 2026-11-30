@@ -103,7 +103,7 @@ return [
     'attributes' => [
         'batch_id' => 'batch',
         'bpjs_employment_percent' => 'BPJS ketenagakerjaan',
-        'bpjs_health_percent' => 'BPJS kesehatan',
+        'bpjs_health_amount' => 'BPJS kesehatan',
         'client_id' => 'client',
         'code' => 'kode',
         'correction_minus' => 'koreksi pengurangan',

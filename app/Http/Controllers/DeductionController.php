@@ -29,11 +29,32 @@ class DeductionController extends Controller
             EmployeeDeduction::query(),
             $request->user(),
             $request->filled('client_id') ? $request->integer('client_id') : null,
-        )->with(['employee', 'deductionPeriod'])->latest('created_at');
+        )->with(['client:id,code', 'employee', 'deductionPeriod'])
+            ->unless($request->filled('order'), fn ($query) => $query->latest('created_at')->latest('id'));
         if ($request->has('draw') || $request->expectsJson()) {
             return DataTables::eloquent($query)
+                ->filterColumn('client_code', fn ($query, string $keyword) => $query->whereRaw('(SELECT clients.code FROM clients WHERE clients.id = employee_deductions.client_id) LIKE ?', ["%{$keyword}%"]))
+                ->filterColumn('bulan', fn ($query, string $keyword) => $query->whereRaw("(SELECT DATE_FORMAT(deduction_periods.month, '%Y-%m') FROM deduction_periods WHERE deduction_periods.id = employee_deductions.deduction_period_id) LIKE ?", ["%{$keyword}%"]))
+                ->filterColumn('no_karyawan', fn ($query, string $keyword) => $query->whereRaw("(SELECT CONCAT_WS(' ', employees.employee_no, employees.sim_id) FROM employees WHERE employees.id = employee_deductions.employee_id) LIKE ?", ["%{$keyword}%"]))
+                ->filterColumn('full_name', fn ($query, string $keyword) => $query->whereRaw('(SELECT employees.full_name FROM employees WHERE employees.id = employee_deductions.employee_id) LIKE ?', ["%{$keyword}%"]))
+                ->filterColumn('notes', fn ($query, string $keyword) => $query->whereRaw('employee_deductions.notes LIKE ?', ["%{$keyword}%"]))
+                ->orderColumn('client_code', '(SELECT clients.code FROM clients WHERE clients.id = employee_deductions.client_id) $1, employee_deductions.id desc')
+                ->orderColumn('bulan', '(SELECT deduction_periods.month FROM deduction_periods WHERE deduction_periods.id = employee_deductions.deduction_period_id) $1, employee_deductions.id desc')
+                ->orderColumn('minggu', '(SELECT deduction_periods.week_no FROM deduction_periods WHERE deduction_periods.id = employee_deductions.deduction_period_id) $1, employee_deductions.id desc')
+                ->orderColumn('no_karyawan', '(SELECT employees.employee_no FROM employees WHERE employees.id = employee_deductions.employee_id) $1, employee_deductions.id desc')
+                ->orderColumn('full_name', '(SELECT employees.full_name FROM employees WHERE employees.id = employee_deductions.employee_id) $1, employee_deductions.id desc')
+                ->orderColumn('bpjs_health', 'employee_deductions.bpjs_health_amount $1, employee_deductions.id desc')
+                ->orderColumn('bpjs_employment', 'employee_deductions.bpjs_employment_percent $1, employee_deductions.id desc')
+                ->orderColumn('uniform_amount', 'employee_deductions.uniform_amount $1, employee_deductions.id desc')
+                ->orderColumn('equipment_amount', 'employee_deductions.equipment_amount $1, employee_deductions.id desc')
+                ->orderColumn('meal_amount', 'employee_deductions.meal_amount $1, employee_deductions.id desc')
+                ->orderColumn('salary_advance_type', 'employee_deductions.salary_advance_type $1, employee_deductions.id desc')
+                ->orderColumn('salary_advance_value', 'employee_deductions.salary_advance_value $1, employee_deductions.id desc')
+                ->orderColumn('correction_minus', 'employee_deductions.correction_minus $1, employee_deductions.id desc')
+                ->orderColumn('correction_plus', 'employee_deductions.correction_plus $1, employee_deductions.id desc')
+                ->orderColumn('notes', 'employee_deductions.notes $1, employee_deductions.id desc')
                 ->editColumn('created_at', fn (EmployeeDeduction $deduction): string => $deduction->created_at?->format('d/m/Y') ?? '—')
-                ->addColumn('client_code', fn (): string => $client->get()->code)
+                ->addColumn('client_code', fn (EmployeeDeduction $deduction): string => $deduction->client?->code ?? '—')
                 ->addColumn('bulan', fn (EmployeeDeduction $deduction): string => $deduction->deductionPeriod?->month?->format('Y-m') ?? '—')
                 ->addColumn('minggu', fn (EmployeeDeduction $deduction): string|int => $deduction->deductionPeriod?->week_no ?? '—')
                 ->addColumn('no_karyawan', fn (EmployeeDeduction $deduction): string => $deduction->employee?->employee_no ?? '—')
@@ -43,12 +64,12 @@ class DeductionController extends Controller
                 ->addColumn('uniform_amount', fn (EmployeeDeduction $deduction): int => (int) $deduction->uniform_amount)
                 ->addColumn('equipment_amount', fn (EmployeeDeduction $deduction): int => (int) $deduction->equipment_amount)
                 ->addColumn('meal_amount', fn (EmployeeDeduction $deduction): int => (int) $deduction->meal_amount)
-                ->addColumn('bpjs_health', fn (EmployeeDeduction $deduction): string => $this->formatPercent($deduction->bpjs_health_percent))
+                ->addColumn('bpjs_health', fn (EmployeeDeduction $deduction): int => (int) $deduction->bpjs_health_amount)
                 ->addColumn('bpjs_employment', fn (EmployeeDeduction $deduction): string => $this->formatPercent($deduction->bpjs_employment_percent))
                 ->addColumn('salary_advance_type', fn (EmployeeDeduction $deduction): string => $this->formatSalaryAdvanceType($deduction->salary_advance_type))
                 ->addColumn('salary_advance_value', fn (EmployeeDeduction $deduction): float => (float) $deduction->salary_advance_value)
                 ->addColumn('notes', fn (EmployeeDeduction $deduction): string => $deduction->notes ?: '—')
-                ->addColumn('action', fn (EmployeeDeduction $deduction): string => '<div class="flex justify-end gap-2"><a href="'.route('deductions.edit', $deduction).'" class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"><svg aria-hidden="true" class="size-4 fill-none stroke-current"><use href="/images/heroicons.svg#pencil"></use></svg>Edit</a><form method="POST" action="'.route('deductions.destroy', $deduction).'" data-ajax-delete class="inline"><button type="submit" class="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"><svg aria-hidden="true" class="size-4 fill-none stroke-current"><use href="/images/heroicons.svg#trash"></use></svg>Hapus</button></form></div>')
+                ->addColumn('action', fn (EmployeeDeduction $deduction): string => '<div class="flex justify-end gap-2"><a href="'.route('deductions.edit', ['deduction' => $deduction, 'client_id' => $deduction->client_id]).'" class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"><svg aria-hidden="true" class="size-4 fill-none stroke-current"><use href="/images/heroicons.svg#pencil"></use></svg>Edit</a><form method="POST" action="'.route('deductions.destroy', ['deduction' => $deduction, 'client_id' => $deduction->client_id]).'" data-ajax-delete class="inline"><button type="submit" class="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"><svg aria-hidden="true" class="size-4 fill-none stroke-current"><use href="/images/heroicons.svg#trash"></use></svg>Hapus</button></form></div>')
                 ->rawColumns(['action'])
                 ->toJson();
         }
@@ -88,6 +109,7 @@ class DeductionController extends Controller
         $search = trim($request->string('q')->toString());
 
         $employees = $client->runAs($targetClient, fn () => Employee::query()
+            ->where('client_id', $targetClient->getKey())
             ->where('status', 'active')
             ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query
                 ->where('employee_no', 'like', "%{$search}%")

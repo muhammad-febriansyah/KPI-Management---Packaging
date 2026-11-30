@@ -78,7 +78,23 @@ it('forbids a super admin from updating a record outside the active client', fun
     $allowed = app($policy)->update($user, $record);
 
     expect($allowed)->toBeFalse();
-})->with('tenant resources');
+})->with([
+    'unit' => [Unit::class, UnitPolicy::class, 'units.destroy'],
+    'group' => [Group::class, GroupPolicy::class, 'groups.destroy'],
+    'shift' => [Shift::class, ShiftPolicy::class, 'shifts.destroy'],
+    'cost center' => [CostCenter::class, CostCenterPolicy::class, 'cost-centers.destroy'],
+]);
+
+it('lets a super admin update employees and products of any client from the combined list', function (string $model, string $policy) {
+    $user = User::factory()->superAdmin()->create();
+    $record = $model::factory()->create(['client_id' => Client::factory()->create()->getKey()]);
+    app(CurrentClientService::class)->set(Client::factory()->create());
+
+    expect(app($policy)->update($user, $record))->toBeTrue();
+})->with([
+    'employee' => [Employee::class, EmployeePolicy::class],
+    'product' => [Product::class, ProductPolicy::class],
+]);
 
 it('forbids updating a record when no client is active', function (string $model, string $policy, string $route) {
     $client = Client::factory()->create();

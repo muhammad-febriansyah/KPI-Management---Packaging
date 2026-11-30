@@ -14,7 +14,7 @@ function makeEmployeeDeduction(Client $client, User $user, array $overrides = []
     $employee = Employee::factory()->create(['client_id' => $client->getKey(), 'employee_no' => 'EMP001', 'sim_id' => 'PEG1234', 'full_name' => 'Ananda Julian']);
     $period = DeductionPeriod::query()->create(['client_id' => $client->getKey(), 'month' => '2026-08-01', 'week_no' => 2, 'status' => 'draft', 'created_by' => $user->getKey()]);
 
-    return $period->deductions()->create([...['client_id' => $client->getKey(), 'employee_id' => $employee->getKey(), 'uniform_amount' => 50000, 'bpjs_health_percent' => 1, 'bpjs_employment_percent' => 2], ...$overrides]);
+    return $period->deductions()->create([...['client_id' => $client->getKey(), 'employee_id' => $employee->getKey(), 'uniform_amount' => 50000, 'bpjs_health_amount' => 30000, 'bpjs_employment_percent' => 2], ...$overrides]);
 }
 
 it('renders the deduction create page for the current client', function () {
@@ -32,7 +32,7 @@ it('renders the deduction create page for the current client', function () {
     $response->assertSee('name="client_id"', false);
     $response->assertSee('data-deduction-client', false);
     $response->assertSee('data-deduction-employee-count', false);
-    $response->assertSee('name="month" data-datepicker', false);
+    $response->assertSee('type="month" name="month"', false);
     $response->assertSee(route('deductions.store'), false);
 });
 
@@ -106,7 +106,7 @@ it('rejects a duplicate deduction period before inserting', function () {
         ->postJson(route('deductions.store'), ['month' => '2026-09', 'employee_ids' => [$employee->getKey()]]);
 
     $response->assertUnprocessable()
-        ->assertJsonValidationErrors(['employee_ids']);
+        ->assertJsonValidationErrors(['employee_ids' => 'Karyawan terpilih sudah memiliki potongan pada kombinasi periode bulan, minggu, dan ID karyawan tersebut.']);
     expect(DeductionPeriod::query()->where('client_id', $client->getKey())->count())->toBe(1)
         ->and(EmployeeDeduction::query()->where('employee_id', $employee->getKey())->count())->toBe(1);
 });
@@ -144,7 +144,7 @@ it('returns employees only for the selected client', function () {
         ->withSession(['current_client_id' => $client->getKey()])
         ->getJson(route('deductions.employee-options', ['client_id' => $otherClient->getKey()]));
 
-    $response->assertOk()->assertJsonPath('results.0.id', $otherEmployee->getKey());
+    $response->assertOk()->assertJsonCount(1, 'results')->assertJsonPath('results.0.id', $otherEmployee->getKey());
     expect($response->json('results'))->not->toContain(['id' => $employee->getKey(), 'text' => "{$employee->employee_no} — {$employee->full_name}"]);
 });
 
@@ -183,21 +183,20 @@ it('lists employee deduction rows per employee for the current client', function
     $response->assertJsonPath('data.0.full_name', 'Ananda Julian');
     $response->assertJsonPath('data.0.uniform_amount', 50000);
     $response->assertJsonPath('data.0.periode', 'Agustus 2026 (Minggu 2)');
-    $response->assertJsonPath('data.0.bpjs_health', '1%');
+    $response->assertJsonPath('data.0.bpjs_health', 30000);
 });
 
-it('keeps decimals in the BPJS percentage only when the rate actually has one', function () {
+it('keeps decimals in the BPJS Ketenagakerjaan percentage only when the rate actually has one', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create();
-    makeEmployeeDeduction($client, $user, ['bpjs_health_percent' => 1.5, 'bpjs_employment_percent' => 2]);
+    makeEmployeeDeduction($client, $user, ['bpjs_employment_percent' => 1.5]);
 
     $response = $this->actingAs($user)
         ->withSession(['current_client_id' => $client->getKey()])
         ->getJson(route('deductions.index').'?draw=1&start=0&length=10');
 
     $response->assertOk();
-    $response->assertJsonPath('data.0.bpjs_health', '1.5%');
-    $response->assertJsonPath('data.0.bpjs_employment', '2%');
+    $response->assertJsonPath('data.0.bpjs_employment', '1.5%');
 });
 
 it('updates a single employee deduction row', function () {
@@ -241,3 +240,66 @@ it('prevents updating a deduction row belonging to another client', function () 
 
     $response->assertNotFound();
 });
+
+it('stores and updates BPJS Kesehatan as a rupiah amount', function () {
+    $user = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+    $employee = Employee::factory()->create(['client_id' => $client->getKey(), 'status' => 'active']);
+    $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()]);
+
+    $this->postJson(route('deductions.store'), ['month' => '2026-09', 'bpjs_health_amount' => '35000', 'employee_ids' => [$employee->getKey()]])
+        ->assertCreated();
+    $deduction = EmployeeDeduction::query()->firstOrFail();
+    expect($deduction->bpjs_health_amount)->toBe(35000);
+
+    $this->putJson(route('deductions.update', $deduction), ['bpjs_health_amount' => '40000'])->assertOk();
+    expect($deduction->fresh()->bpjs_health_amount)->toBe(40000);
+
+    $this->putJson(route('deductions.update', $deduction), ['bpjs_health_amount' => '-1'])->assertInvalid(['bpjs_health_amount']);
+});
+
+it('renders BPJS Kesehatan as a rupiah field on the deduction forms', function () {
+    $user = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+    $deduction = makeEmployeeDeduction($client, $user);
+    $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()]);
+
+    $this->get(route('deductions.create'))->assertOk()
+        ->assertSee('name="bpjs_health_amount" data-rupiah-raw', false)
+        ->assertDontSee('BPJS Kesehatan (%)');
+    $this->get(route('deductions.edit', $deduction))->assertOk()
+        ->assertSee('name="bpjs_health_amount" data-rupiah-raw value="30000"', false)
+        ->assertDontSee('BPJS Kesehatan (%)')
+        ->assertSee('BPJS Ketenagakerjaan (%)');
+});
+
+it('lets a super admin open, save, and delete a listed deduction of another client', function () {
+    $user = User::factory()->superAdmin()->create();
+    $sessionClient = Client::factory()->create();
+    $client = Client::factory()->create();
+    $deduction = makeEmployeeDeduction($client, $user);
+    $this->actingAs($user)->withSession(['current_client_id' => $sessionClient->getKey()]);
+
+    $row = $this->getJson(route('deductions.index').'?draw=1&start=0&length=10')->assertOk()->json('data.0');
+    expect($row['client_code'])->toBe($client->code);
+    preg_match('/href="([^"]+)"/', $row['action'], $edit);
+    preg_match('/action="([^"]+)"/', $row['action'], $destroy);
+
+    $html = $this->get($edit[1])->assertOk()->getContent();
+    preg_match('/data-deduction-edit-wizard[^>]* action="([^"]+)"/', $html, $update);
+    $this->putJson(html_entity_decode($update[1]), ['bpjs_health_amount' => 45000])->assertOk();
+    expect($deduction->fresh()->bpjs_health_amount)->toBe(45000);
+    $this->deleteJson($destroy[1])->assertOk();
+    $this->assertDatabaseMissing('employee_deductions', ['id' => $deduction->getKey()]);
+});
+
+it('rejects a deduction without any employee instead of creating an empty period', function (array $payload) {
+    $user = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+
+    $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()])
+        ->postJson(route('deductions.store'), ['month' => '2026-09', 'uniform_amount' => 1000] + $payload)
+        ->assertJsonValidationErrors(['employee_ids' => 'Pilih minimal satu karyawan pada tab Karyawan.']);
+
+    expect(DeductionPeriod::query()->count())->toBe(0);
+})->with(['missing' => [[]], 'empty' => [['employee_ids' => []]]]);

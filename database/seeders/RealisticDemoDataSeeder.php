@@ -245,7 +245,7 @@ class RealisticDemoDataSeeder extends Seeder
                 'uniform_amount' => $index < 3 ? 50000 : 0,
                 'equipment_amount' => $index % 4 === 0 ? 25000 : 0,
                 'meal_amount' => 150000,
-                'bpjs_health_percent' => $index % 3 === 0 ? 1.000 : 1.500,
+                'bpjs_health_amount' => $index % 3 === 0 ? 25000 : 35000,
                 'bpjs_employment_percent' => 2.000,
                 'salary_advance_type' => match ($index) {
                     0, 2 => 'fixed',

@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\EmployeeDeduction;
 use App\Models\Scopes\ClientScope;
 use App\Services\CurrentClientService;
+use App\Services\IndonesianNumber;
 use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -69,7 +70,7 @@ class DeductionImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
 
             foreach ($rows as $index => $row) {
                 $rowNumber = $index + 2; // Row 1 is the heading row.
-                $data = $this->normalizeTableRow($row->toArray());
+                $data = $this->normalizeNumbers($this->normalizeTableRow($row->toArray()));
                 $data['bulan'] = $this->normalizeMonth($data['bulan'] ?? null);
 
                 $validator = Validator::make($data, [
@@ -79,16 +80,20 @@ class DeductionImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                     'potongan_seragam' => ['nullable', 'numeric', 'min:0'],
                     'potongan_perlengkapan' => ['nullable', 'numeric', 'min:0'],
                     'potongan_uang_makan' => ['nullable', 'numeric', 'min:0'],
-                    'bpjs_kesehatan_persen' => ['nullable', 'numeric', 'between:0,100'],
+                    'bpjs_kesehatan' => ['nullable', 'integer', 'min:0'],
+                    'bpjs_kesehatan_persen' => [Rule::in(['', 0, '0', '0%'])],
                     'bpjs_ketenagakerjaan_persen' => ['nullable', 'numeric', 'between:0,100'],
                     'tipe_dp_gaji' => ['nullable', Rule::in(['fixed', 'percentage'])],
-                    'nilai_dp_gaji' => ['nullable', 'numeric', 'min:0'],
+                    'nilai_dp_gaji' => ['nullable', 'numeric', 'min:0', Rule::when(($data['tipe_dp_gaji'] ?? null) === 'percentage', ['max:100'])],
                     'koreksi_pengurangan' => ['nullable', 'numeric', 'min:0'],
                     'koreksi_penambahan' => ['nullable', 'numeric', 'min:0'],
-                ], [], [
+                ], [
+                    'bpjs_kesehatan.integer' => 'BPJS Kesehatan harus berupa nominal rupiah bulat, bukan persen.',
+                    'bpjs_kesehatan_persen.in' => 'Kolom "BPJS Kesehatan Persen" sudah diganti menjadi "BPJS Kesehatan" dalam nominal rupiah. Gunakan template terbaru.',
+                ], [
                     'bulan' => 'Bulan', 'minggu' => 'Minggu', 'no_karyawan' => 'No Karyawan',
                     'potongan_seragam' => 'Potongan Seragam', 'potongan_perlengkapan' => 'Potongan Perlengkapan',
-                    'potongan_uang_makan' => 'Potongan Uang Makan', 'bpjs_kesehatan_persen' => 'BPJS Kesehatan Persen',
+                    'potongan_uang_makan' => 'Potongan Uang Makan', 'bpjs_kesehatan' => 'BPJS Kesehatan',
                     'bpjs_ketenagakerjaan_persen' => 'BPJS Ketenagakerjaan Persen', 'tipe_dp_gaji' => 'Tipe DP Gaji',
                     'nilai_dp_gaji' => 'Nilai DP Gaji', 'koreksi_pengurangan' => 'Koreksi Pengurangan', 'koreksi_penambahan' => 'Koreksi Penambahan',
                 ]);
@@ -145,7 +150,7 @@ class DeductionImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                     ->where('employee_id', $employee->id)
                     ->exists());
                 if ($alreadyExists) {
-                    $this->failures[] = ['row' => $rowNumber, 'errors' => ['Karyawan sudah memiliki potongan pada kombinasi client, bulan, dan minggu tersebut.']];
+                    $this->failures[] = ['row' => $rowNumber, 'errors' => ['Karyawan sudah memiliki potongan pada kombinasi periode bulan, minggu, dan ID karyawan tersebut.']];
 
                     continue;
                 }
@@ -157,7 +162,7 @@ class DeductionImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                         'uniform_amount' => (int) round((float) ($data['potongan_seragam'] ?? 0)),
                         'equipment_amount' => (int) round((float) ($data['potongan_perlengkapan'] ?? 0)),
                         'meal_amount' => (int) round((float) ($data['potongan_uang_makan'] ?? 0)),
-                        'bpjs_health_percent' => (float) ($data['bpjs_kesehatan_persen'] ?? 0),
+                        'bpjs_health_amount' => (int) ($data['bpjs_kesehatan'] ?? 0),
                         'bpjs_employment_percent' => (float) ($data['bpjs_ketenagakerjaan_persen'] ?? 0),
                         'salary_advance_type' => filled($data['tipe_dp_gaji'] ?? null) ? $data['tipe_dp_gaji'] : null,
                         'salary_advance_value' => (float) ($data['nilai_dp_gaji'] ?? 0),
@@ -220,15 +225,12 @@ class DeductionImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
             'minggu' => $period['week'],
             'no_karyawan' => trim((string) ($data['sim_id'] ?? '')),
             'potongan_perlengkapan' => $data['potongan_perlengkapan'] ?? $data['potongan_perlengkapan_kerja'] ?? 0,
-            'bpjs_kesehatan_persen' => $this->normalizePercent($data['bpjs_kesehatan'] ?? null),
-            'bpjs_ketenagakerjaan_persen' => $this->normalizePercent($data['bpjs_ketenagakerjaan'] ?? null),
+            'bpjs_ketenagakerjaan_persen' => $data['bpjs_ketenagakerjaan'] ?? null,
             'potongan_seragam' => 0,
             'potongan_perlengkapan' => 0,
             'potongan_uang_makan' => 0,
             'tipe_dp_gaji' => null,
             'nilai_dp_gaji' => 0,
-            'koreksi_pengurangan' => $this->normalizeAmount($data['koreksi_pengurangan'] ?? null),
-            'koreksi_penambahan' => $this->normalizeAmount($data['koreksi_penambahan'] ?? null),
         ];
     }
 
@@ -255,18 +257,46 @@ class DeductionImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
         ];
     }
 
-    private function normalizePercent(mixed $value): float|int
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function normalizeNumbers(array $data): array
     {
-        $value = str_replace('%', '', trim((string) $value));
-        $value = str_replace(',', '.', $value);
+        $amounts = ['potongan_seragam', 'potongan_perlengkapan', 'potongan_uang_makan', 'bpjs_kesehatan', 'koreksi_pengurangan', 'koreksi_penambahan'];
+        $percents = ['bpjs_ketenagakerjaan_persen'];
 
-        return is_numeric($value) ? (float) $value : 0;
+        if (($data['tipe_dp_gaji'] ?? null) === 'percentage') {
+            $percents[] = 'nilai_dp_gaji';
+        } else {
+            $amounts[] = 'nilai_dp_gaji';
+        }
+
+        foreach ($amounts as $field) {
+            $data[$field] = IndonesianNumber::parse($data[$field] ?? null, 2);
+        }
+
+        foreach ($percents as $field) {
+            $data[$field] = $this->normalizePercent($data[$field] ?? null);
+        }
+
+        return $data;
     }
 
-    private function normalizeAmount(mixed $value): int
+    /**
+     * Percentages written as 2, 2%, or 2,5%. Anything else is passed through for the validator
+     * to reject instead of quietly becoming zero.
+     */
+    private function normalizePercent(mixed $value): mixed
     {
-        $value = preg_replace('/[^\d-]/', '', (string) $value) ?? '';
+        if (! is_string($value)) {
+            return $value;
+        }
 
-        return $value === '' || $value === '-' ? 0 : (int) $value;
+        $percent = trim($value);
+
+        return in_array($percent, ['', '-', '—'], true)
+            ? null
+            : str_replace(',', '.', rtrim($percent, '% '));
     }
 }

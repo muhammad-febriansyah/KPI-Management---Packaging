@@ -56,7 +56,7 @@ function linkedEmployee(Client $client): array
 it('sanitizes the report field before storing it', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create();
-    [$employeeUser, $employee] = linkedEmployee($client);
+    [, $employee] = linkedEmployee($client);
 
     $payload = validRealizationPayload([
         'client' => $client,
@@ -70,9 +70,9 @@ it('sanitizes the report field before storing it', function () {
     $response->assertCreated();
 
     $realization = WorkRealization::query()->where('client_id', $client->id)->firstOrFail();
-    $response = $this->actingAs($employeeUser)
+    $response = $this->actingAs($user)
         ->withSession(['current_client_id' => $client->getKey()])
-        ->putJson(route('realizations.update', $realization), [
+        ->putJson(route('realizations.admin-update', $realization), [
             'total_output' => 100,
             'start_time' => '08:00',
             'end_time' => '17:00',
@@ -110,7 +110,7 @@ it('sanitizes the report field when creating a realization', function () {
 it('stores a null report when nothing was written', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create();
-    [$employeeUser, $employee] = linkedEmployee($client);
+    [, $employee] = linkedEmployee($client);
 
     $payload = validRealizationPayload(['client' => $client, 'employee_ids' => [$employee->getKey()]]);
 
@@ -121,9 +121,9 @@ it('stores a null report when nothing was written', function () {
     $response->assertCreated();
 
     $realization = WorkRealization::query()->where('client_id', $client->id)->firstOrFail();
-    $response = $this->actingAs($employeeUser)
+    $response = $this->actingAs($user)
         ->withSession(['current_client_id' => $client->getKey()])
-        ->putJson(route('realizations.update', $realization), [
+        ->putJson(route('realizations.admin-update', $realization), [
             'total_output' => 100,
             'start_time' => '08:00',
             'end_time' => '17:00',

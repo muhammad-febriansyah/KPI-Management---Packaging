@@ -62,6 +62,11 @@ class UpdateWorkRealizationBySuperAdminRequest extends FormRequest
                 Rule::unique('batches', 'batch_no')->where(fn ($query) => $query->where('client_id', $clientId))->ignore($realization?->batch_id),
             ],
             'product_id' => ['nullable', Rule::exists('products', 'id')->where(fn ($query) => $query->where('client_id', $clientId))],
+            'cost_center_id' => ['nullable', 'integer', Rule::exists('cost_centers', 'id')->where(fn ($query) => $query
+                ->where('client_id', $clientId)
+                ->where(fn ($query) => $query
+                    ->where('status', 'active')
+                    ->orWhere('id', $realization?->cost_center_id)))],
             'total_output' => ['nullable', 'numeric', 'min:0'],
             'start_time' => ['nullable', 'date_format:H:i,H:i:s'],
             'end_time' => ['nullable', 'date_format:H:i,H:i:s'],
@@ -79,6 +84,18 @@ class UpdateWorkRealizationBySuperAdminRequest extends FormRequest
                         ->where('client_id', $clientId)
                         ->orWhereIn('id', $realization?->employeeAssignments()->pluck('employee_id')->all() ?? [])))),
             ],
+        ];
+    }
+
+    /**
+     * Get the validation messages for the request.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'cost_center_id.exists' => 'Cost center yang dipilih tidak aktif atau bukan milik client ini.',
         ];
     }
 }

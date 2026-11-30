@@ -72,13 +72,13 @@ it('instructs master imports to use the client code from master data', function 
     $exports = [
         new EmployeeTemplateExport($client, null),
         new GroupTemplateExport($client),
-        new ProductTemplateExport($client, null, null, null),
         new DeductionTemplateExport($client, null),
     ];
 
     foreach ($exports as $export) {
         expect(readTemplateCellComment($export, 'A1'))->toBe($expectedNote);
     }
+    expect(readTemplateCellComment(new ProductTemplateExport($client, null), 'A1'))->toBe('Wajib diisi dengan Client Code dari menu Master Data > Client.');
 });
 
 it('imports clients using client code as upsert key', function () {
@@ -145,25 +145,48 @@ it('rejects employee import rows with a missing, repeated, or already registered
     $otherClient = Client::factory()->create(['code' => 'CL-OTHER']);
     Employee::factory()->create(['client_id' => $client->getKey(), 'sim_id' => 'SIM-TAKEN']);
     $headings = ['Client Code', 'SIM ID', 'Nama Lengkap', 'Email', 'Nomor Telepon', 'Tanggal Masuk', 'Tanggal Lahir', 'Jenis Kelamin', 'Status Karyawan', 'Status Perkawinan', 'Group Code', 'Status'];
-    $row = fn (string $clientCode, string $simId, string $name, ?string $email = null): array => [$clientCode, $simId, $name, $email ?? str_replace(' ', '.', strtolower($name)).'@example.com', '081234567890', '2026-09-01', '1995-01-01', 'male', 'permanent', 'single', '', 'active'];
+    $row = fn (string $clientCode, string $simId, string $name): array => [$clientCode, $simId, $name, str_replace(' ', '.', strtolower($name)).'@example.com', '081234567890', '2026-09-01', '1995-01-01', 'male', 'permanent', 'single', '', 'active'];
     $file = buildMasterImportFile($headings, [
         $row($client->code, '', 'Tanpa SIM'),
         $row($client->code, 'SIM-TAKEN', 'Sudah Terdaftar'),
         $row($client->code, 'SIM-NEW', 'Baru Satu'),
         $row($client->code, 'sim-new', 'Baru Dua'),
         $row($otherClient->code, 'SIM-TAKEN', 'Client Lain'),
-        $row($client->code, 'SIM-NO-EMAIL', 'Tanpa Email', ''),
     ], 'employee-sim-import');
 
     $response = $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()])->post(route('employees.import'), ['file' => $file]);
 
     $response->assertStatus(207);
-    expect(collect($response->json('failures'))->pluck('row')->all())->toBe([2, 3, 5, 7]);
+    expect(collect($response->json('failures'))->pluck('row')->all())->toBe([2, 3, 5]);
     expect($response->json('failures.0.errors.0'))->toContain('SIM ID');
     expect($response->json('failures.1.errors.0'))->toContain('sudah terdaftar');
     expect($response->json('failures.2.errors.0'))->toContain('duplikat');
-    expect($response->json('failures.3.errors.0'))->toContain('Email');
     expect(Employee::query()->withoutGlobalScopes()->where('client_id', $client->getKey())->where('sim_id', 'SIM-TAKEN')->count())->toBe(1);
     $this->assertDatabaseHas('employees', ['client_id' => $client->getKey(), 'sim_id' => 'SIM-NEW']);
     $this->assertDatabaseHas('employees', ['client_id' => $otherClient->getKey(), 'sim_id' => 'SIM-TAKEN']);
+});
+
+it('imports employees without an email and still rejects malformed, repeated, or used ones', function () {
+    $user = User::factory()->superAdmin()->create(['email' => 'terpakai@example.com']);
+    $client = Client::factory()->create(['code' => 'CL-EMAIL']);
+    $headings = ['Client Code', 'SIM ID', 'Nama Lengkap', 'Email', 'Nomor Telepon', 'Tanggal Masuk', 'Tanggal Lahir', 'Jenis Kelamin', 'Status Karyawan', 'Status Perkawinan', 'Group Code', 'Status'];
+    $row = fn (string $simId, string $email): array => [$client->code, $simId, 'Karyawan '.$simId, $email, '081234567890', '2026-09-01', '1995-01-01', 'male', 'permanent', 'single', '', 'active'];
+    $file = buildMasterImportFile($headings, [
+        $row('SIM-KOSONG-1', ''),
+        $row('SIM-KOSONG-2', ''),
+        $row('SIM-FORMAT', 'bukan-email'),
+        $row('SIM-BARU', 'baru@example.com'),
+        $row('SIM-DUPLIKAT', 'BARU@example.com'),
+        $row('SIM-TERPAKAI', 'terpakai@example.com'),
+    ], 'employee-email-import');
+
+    $response = $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()])->post(route('employees.import'), ['file' => $file]);
+
+    $response->assertStatus(207);
+    expect(collect($response->json('failures'))->pluck('row')->all())->toBe([4, 6, 7]);
+
+    $employees = Employee::query()->withoutGlobalScopes()->with('user')->where('client_id', $client->getKey())->orderBy('id')->get();
+    expect($employees->pluck('email', 'sim_id')->all())->toBe(['SIM-KOSONG-1' => null, 'SIM-KOSONG-2' => null, 'SIM-BARU' => 'baru@example.com'])
+        ->and($employees->map(fn (Employee $employee): ?string => $employee->user->username)->all())->toBe($employees->pluck('employee_no')->all())
+        ->and($employees[0]->user->email)->toBeNull();
 });

@@ -113,7 +113,7 @@ class CostCenterController extends Controller
         abort_unless($costCenter->client_id === $client->id(), 404);
         abort_unless($request->user()->canAccessMenu('products', $client->get()), 403);
         Gate::authorize('delete', $costCenter);
-        $this->deleteRestricted($costCenter, 'Cost center tidak dapat dihapus karena masih dipakai pada produk.');
+        $this->deleteRestricted($costCenter, 'Cost center tidak dapat dihapus karena masih dipakai pada produk atau realisasi.');
 
         return $request->expectsJson() || $request->ajax() ? response()->json(['message' => 'Cost center berhasil dihapus.']) : to_route('cost-centers.index');
     }

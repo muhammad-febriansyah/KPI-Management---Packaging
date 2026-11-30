@@ -25,7 +25,7 @@
         </div>
     @endif
 
-    <form data-deduction-edit-wizard data-initial-step="{{ $errors->any() ? 2 : 1 }}" action="{{ route('deductions.update', $deduction) }}" method="POST" class="grid gap-5">
+    <form data-deduction-edit-wizard data-initial-step="{{ $errors->any() ? 2 : 1 }}" action="{{ route('deductions.update', ['deduction' => $deduction, 'client_id' => $deduction->client_id]) }}" method="POST" class="grid grid-cols-1 gap-5">
         @csrf
         @method('PUT')
         <x-card>
@@ -62,8 +62,8 @@
                     @endforeach
 
                     <label class="grid gap-2 text-sm font-semibold">
-                        <span>BPJS Kesehatan (%)</span>
-                        <input type="number" name="bpjs_health_percent" min="0" max="100" step="0.001" value="{{ old('bpjs_health_percent', $deduction->bpjs_health_percent) }}" placeholder="Contoh: 1.000" class="h-11 rounded-lg border border-line px-3 font-normal">
+                        <span>BPJS Kesehatan</span>
+                        <x-rupiah-input name="bpjs_health_amount" :value="old('bpjs_health_amount', $deduction->bpjs_health_amount)" placeholder="0" />
                     </label>
                     <label class="grid gap-2 text-sm font-semibold">
                         <span>BPJS Ketenagakerjaan (%)</span>

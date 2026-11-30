@@ -3,12 +3,11 @@
 namespace App\Imports;
 
 use App\Models\Client;
-use App\Models\CostCenter;
-use App\Models\Group;
 use App\Models\Product;
 use App\Models\Scopes\ClientScope;
 use App\Models\Unit;
 use App\Services\CurrentClientService;
+use App\Services\IndonesianNumber;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -38,9 +37,7 @@ class ProductImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                 ->whereIn('id', $this->allowedClientIds)
                 ->get()
                 ->keyBy(fn (Client $client): string => mb_strtolower($client->code));
-            $units = $this->masterMap(Unit::class);
-            $groups = $this->masterMap(Group::class);
-            $costCenters = $this->masterMap(CostCenter::class);
+            $units = $this->unitMap();
             $seenProducts = [];
 
             foreach ($rows as $index => $row) {
@@ -51,16 +48,16 @@ class ProductImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                     'sku' => ['required', 'string', 'max:100'],
                     'name' => ['required', 'string', 'max:180'],
                     'unit_code' => ['required', 'string', 'max:30'],
-                    'group_code' => ['nullable', 'string', 'max:50'],
-                    'cost_center_code' => ['nullable', 'string', 'max:50'],
                     'po_price' => ['nullable', 'numeric', 'min:0'],
                     'employee_rate' => ['nullable', 'numeric', 'min:0'],
                     'estimated_output_per_hour' => ['nullable', 'integer', 'min:0'],
                     'status' => ['nullable', Rule::in(['active', 'inactive'])],
-                ], [], [
+                ], [
+                    'po_price.numeric' => 'Harga PO harus berupa angka. Titik untuk ribuan, koma untuk desimal. Contoh: 15.000 atau 15.000,5.',
+                    'employee_rate.numeric' => 'Tarif Karyawan harus berupa angka. Titik untuk ribuan, koma untuk desimal. Contoh: 550,75.',
+                ], [
                     'client_code' => 'Client Code', 'sku' => 'SKU', 'name' => 'Nama Produk',
-                    'unit_code' => 'Kode Satuan', 'group_code' => 'Kode Group',
-                    'cost_center_code' => 'Kode Cost Center', 'po_price' => 'Harga PO',
+                    'unit_code' => 'Kode Satuan', 'po_price' => 'Harga PO',
                     'employee_rate' => 'Tarif Karyawan', 'estimated_output_per_hour' => 'Output per Jam',
                     'status' => 'Status',
                 ]);
@@ -95,27 +92,11 @@ class ProductImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                     continue;
                 }
 
-                $group = $this->resolveOptionalMaster($groups, $data['group_code'] ?? null, $client, 'group');
-                if ($group['error']) {
-                    $this->addFailure($rowNumber, [$group['error']]);
-
-                    continue;
-                }
-
-                $costCenter = $this->resolveOptionalMaster($costCenters, $data['cost_center_code'] ?? null, $client, 'cost center');
-                if ($costCenter['error']) {
-                    $this->addFailure($rowNumber, [$costCenter['error']]);
-
-                    continue;
-                }
-
                 $payload = [
                     'client_id' => $client->id,
                     'sku' => $data['sku'],
                     'name' => $data['name'],
                     'unit_id' => $unit->id,
-                    'group_id' => $group['model']?->id,
-                    'cost_center_id' => $costCenter['model']?->id,
                     'po_price' => $data['po_price'] ?? 0,
                     'employee_rate' => $data['employee_rate'] ?? 0,
                     'estimated_output_per_hour' => $data['estimated_output_per_hour'],
@@ -134,45 +115,19 @@ class ProductImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
         });
     }
 
-    /** @param class-string<Unit|Group|CostCenter> $model */
-    private function masterMap(string $model): array
+    /** @return array<string, Unit> */
+    private function unitMap(): array
     {
-        $query = $model::query()
+        return Unit::query()
             ->withoutGlobalScope(ClientScope::class)
-            ->active();
-
-        if ($model !== Unit::class) {
-            $query->whereIn('client_id', $this->allowedClientIds);
-        }
-
-        return $query
+            ->active()
             ->get()
-            ->mapWithKeys(function (Unit|Group|CostCenter $master) use ($model): array {
-                $code = mb_strtolower((string) $master->code);
-                $keys = [$master->client_id.'|'.$code => $master];
+            ->mapWithKeys(function (Unit $unit): array {
+                $code = mb_strtolower((string) $unit->code);
 
-                if ($model === Unit::class) {
-                    $keys['*|'.$code] = $master;
-                }
-
-                return $keys;
+                return [$unit->client_id.'|'.$code => $unit, '*|'.$code => $unit];
             })
             ->all();
-    }
-
-    /** @return array{model: Unit|Group|CostCenter|null, error: ?string} */
-    private function resolveOptionalMaster(array $masters, ?string $code, Client $client, string $label): array
-    {
-        if (! filled($code)) {
-            return ['model' => null, 'error' => null];
-        }
-
-        $master = $masters[$client->id.'|'.mb_strtolower($code)] ?? null;
-
-        return [
-            'model' => $master,
-            'error' => $master ? null : sprintf('Kode %s "%s" tidak ditemukan atau nonaktif pada client %s.', $label, $code, $client->code),
-        ];
     }
 
     /** @param array<string, mixed> $data */
@@ -183,11 +138,9 @@ class ProductImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
             'sku' => $this->normalizeCode($data['sku'] ?? $data['kode_produk'] ?? null),
             'name' => trim((string) ($data['name'] ?? $data['nama_produk'] ?? '')),
             'unit_code' => $this->normalizeCode($data['unit_code'] ?? $data['kode_satuan'] ?? null),
-            'group_code' => $this->normalizeCode($data['group_code'] ?? $data['kode_group'] ?? null),
-            'cost_center_code' => $this->normalizeCode($data['cost_center_code'] ?? $data['kode_cost_center'] ?? null),
-            'po_price' => $this->normalizeNumber($data['po_price'] ?? $data['harga_po'] ?? null),
-            'employee_rate' => $this->normalizeNumber($data['employee_rate'] ?? $data['tarif_karyawan'] ?? null),
-            'estimated_output_per_hour' => $this->normalizeNumber($data['estimated_output_per_hour'] ?? $data['output_per_jam'] ?? null),
+            'po_price' => IndonesianNumber::parse($data['po_price'] ?? $data['harga_po'] ?? null),
+            'employee_rate' => IndonesianNumber::parse($data['employee_rate'] ?? $data['tarif_karyawan'] ?? null),
+            'estimated_output_per_hour' => IndonesianNumber::parse($data['estimated_output_per_hour'] ?? $data['output_per_jam'] ?? null),
             'status' => trim((string) ($data['status'] ?? '')) ?: null,
         ];
     }
@@ -197,28 +150,6 @@ class ProductImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
         $value = trim((string) $value);
 
         return $value === '' ? null : $value;
-    }
-
-    private function normalizeNumber(mixed $value): mixed
-    {
-        if ($value === null || trim((string) $value) === '') {
-            return null;
-        }
-
-        if (is_int($value) || is_float($value)) {
-            return $value;
-        }
-
-        $value = str_replace(['Rp', 'rp', ' '], '', trim((string) $value));
-        if (str_contains($value, ',') && str_contains($value, '.')) {
-            $value = strrpos($value, ',') > strrpos($value, '.')
-                ? str_replace(',', '.', str_replace('.', '', $value))
-                : str_replace(',', '', $value);
-        } else {
-            $value = str_replace(',', '.', $value);
-        }
-
-        return $value;
     }
 
     /** @param array<int, string> $errors */

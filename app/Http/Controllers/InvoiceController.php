@@ -23,7 +23,7 @@ class InvoiceController extends Controller
     {
         abort_unless($request->user()->canAccessMenu('invoices', $client->get()), 403);
         $filters = $this->filters($request);
-        $query = $invoiceQuery->build($client->id(), ...$filters);
+        $query = $invoiceQuery->build($client->id(), ...$filters, ordered: ! $request->filled('order'));
 
         if ($request->has('draw') || $request->expectsJson()) {
             return DataTables::query($query)
@@ -38,15 +38,16 @@ class InvoiceController extends Controller
                 ->filterColumn('manpower', fn (Builder $query, string $keyword): Builder => $query->havingRaw('SUM(COALESCE(assignment_counts.manpower, 0)) LIKE ?', ["%{$keyword}%"]))
                 ->filterColumn('po_price', fn (Builder $query, string $keyword): Builder => $query->where('products.po_price', 'like', "%{$keyword}%"))
                 ->filterColumn('amount_po', fn (Builder $query, string $keyword): Builder => $query->havingRaw('SUM(COALESCE(realization.total_output, 0) * COALESCE(products.po_price, 0)) LIKE ?', ["%{$keyword}%"]))
-                ->orderColumn('period', 'period $1')
-                ->orderColumn('shift', 'shifts.name $1')
-                ->orderColumn('sku', 'realization.sku_snapshot $1')
-                ->orderColumn('cost_center', 'cost_centers.name $1')
-                ->orderColumn('batch', 'batches.batch_no $1')
-                ->orderColumn('qty', 'SUM(COALESCE(realization.total_output, 0)) $1')
-                ->orderColumn('manpower', 'SUM(COALESCE(assignment_counts.manpower, 0)) $1')
-                ->orderColumn('po_price', 'products.po_price $1')
-                ->orderColumn('amount_po', 'SUM(COALESCE(realization.total_output, 0) * COALESCE(products.po_price, 0)) $1')
+                ->orderColumn('period', 'period $1, period desc, shift asc, sku asc, batch asc')
+                ->orderColumn('shift', 'shifts.name $1, period desc, shift asc, sku asc, batch asc')
+                ->orderColumn('sku', 'realization.sku_snapshot $1, period desc, shift asc, sku asc, batch asc')
+                ->orderColumn('cost_center', 'cost_centers.name $1, period desc, shift asc, sku asc, batch asc')
+                ->orderColumn('batch', 'batches.batch_no $1, period desc, shift asc, sku asc, batch asc')
+                ->orderColumn('unit', 'realization.unit_name_snapshot $1, period desc, shift asc, sku asc, batch asc')
+                ->orderColumn('qty', 'SUM(COALESCE(realization.total_output, 0)) $1, period desc, shift asc, sku asc, batch asc')
+                ->orderColumn('manpower', 'SUM(COALESCE(assignment_counts.manpower, 0)) $1, period desc, shift asc, sku asc, batch asc')
+                ->orderColumn('po_price', 'products.po_price $1, period desc, shift asc, sku asc, batch asc')
+                ->orderColumn('amount_po', 'SUM(COALESCE(realization.total_output, 0) * COALESCE(products.po_price, 0)) $1, period desc, shift asc, sku asc, batch asc')
                 ->editColumn('period', fn (object $row): string => $row->period ? date('m/Y', strtotime($row->period.'-01')) : '—')
                 ->editColumn('shift', fn (object $row): string => $row->shift ?: '—')
                 ->editColumn('cost_center', fn (object $row): string => $row->cost_center ?: '—')

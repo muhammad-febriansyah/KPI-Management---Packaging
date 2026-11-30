@@ -42,7 +42,7 @@ class UpdateEmployeeRequest extends FormRequest
                 : ['nullable', 'integer', Rule::in([$currentClientId])],
             'sim_id' => ['required', 'string', 'max:100'],
             'full_name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', 'max:150', Rule::unique('users', 'email')->ignore($userId)],
+            'email' => ['nullable', 'email', 'max:150', Rule::unique('users', 'email')->ignore($userId)],
             'phone' => ['required', 'string', 'max:30'],
             'join_date' => ['required', 'date'],
             'birth_date' => ['nullable', 'date', 'before:today'],

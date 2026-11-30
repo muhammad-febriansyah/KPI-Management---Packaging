@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Product;
 use App\Services\CurrentClientService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -64,6 +65,7 @@ class StoreWorkRealizationRequest extends FormRequest
                 }
             })],
             'product_id' => ['required', Rule::exists('products', 'id')->where(fn ($query) => $query->whereIn('client_id', $clientIds)->where('status', 'active'))],
+            'cost_center_id' => ['nullable', 'integer', Rule::exists('cost_centers', 'id')->where(fn ($query) => $query->where('client_id', $this->realizationClientId())->where('status', 'active'))],
             'total_output' => ['required', 'numeric', 'min:0'],
             'start_time' => ['required', 'date_format:H:i,H:i:s'],
             'end_time' => ['required', 'date_format:H:i,H:i:s'],
@@ -95,6 +97,7 @@ class StoreWorkRealizationRequest extends FormRequest
             'shift_id.required' => 'Shift wajib dipilih.',
             'batch_no.required' => 'Nomor batch belum tersedia. Pilih tanggal borongan kembali.',
             'product_id.required' => 'SKU wajib dipilih.',
+            'cost_center_id.exists' => 'Cost center yang dipilih tidak aktif atau bukan milik client produk ini.',
             'total_output.required' => 'Total output wajib diisi.',
             'start_time.required' => 'Waktu pengerjaan pertama wajib diisi.',
             'end_time.required' => 'Waktu pengerjaan kedua wajib diisi.',
@@ -103,5 +106,17 @@ class StoreWorkRealizationRequest extends FormRequest
             'employee_ids.min' => 'Pilih minimal satu karyawan pada tab Assign.',
             'employee_ids.*.required' => 'Karyawan wajib dipilih.',
         ];
+    }
+
+    /**
+     * A super admin's realization is stored under the client that owns the chosen SKU.
+     */
+    private function realizationClientId(): int
+    {
+        $productClientId = $this->user()?->is_super_admin && is_numeric($this->input('product_id'))
+            ? Product::query()->withoutGlobalScopes()->whereKey($this->integer('product_id'))->value('client_id')
+            : null;
+
+        return $productClientId ?? app(CurrentClientService::class)->id();
     }
 }

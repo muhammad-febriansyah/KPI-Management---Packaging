@@ -53,17 +53,16 @@ class WorkRealizationPolicy
     }
 
     /**
-     * Determine whether the user can update the model.
+     * Determine whether the user can update the model. Only admins and super admins edit a
+     * saved realization, whoever created it or is assigned to it.
      */
     public function update(User $user, WorkRealization $workRealization): bool
     {
-        return $user->status === 'active'
-            && ! $user->is_super_admin
-            && ($this->belongsToEmployee($user, $workRealization) || $workRealization->created_by === $user->id);
+        return $this->adminUpdate($user, $workRealization);
     }
 
     /**
-     * Determine whether the super admin can edit the realization master data.
+     * Determine whether the admin or super admin can edit the realization master data.
      */
     public function adminUpdate(User $user, WorkRealization $workRealization): bool
     {
@@ -76,24 +75,12 @@ class WorkRealizationPolicy
     }
 
     /**
-     * Determine whether the user can assign employees to the model.
+     * Determine whether the user can assign employees to a saved realization. Assigning
+     * re-splits the pay, so it follows the edit permission.
      */
     public function assign(User $user, WorkRealization $workRealization): bool
     {
-        if ($user->status !== 'active') {
-            return false;
-        }
-
-        $client = app(CurrentClientService::class);
-
-        if ($user->is_super_admin || ($client->isResolved() && $user->roleCodeFor($client->get()) === 'admin')) {
-            return true;
-        }
-
-        return $client->isResolved()
-            && $workRealization->client_id === $client->id()
-            && in_array($user->roleCodeFor($client->get()), ['leader', 'employee'], true)
-            && $workRealization->created_by === $user->id;
+        return $this->adminUpdate($user, $workRealization);
     }
 
     /**

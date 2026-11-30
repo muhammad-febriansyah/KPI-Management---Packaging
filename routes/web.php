@@ -94,6 +94,7 @@ Route::middleware(['auth', 'audit'])->group(function (): void {
     Route::get('/clients/options', [ClientController::class, 'options'])->name('clients.options')->middleware('client');
     Route::get('/realizations', [WorkRealizationController::class, 'index'])->name('realizations.index')->middleware('client');
     Route::get('/realizations/create', [WorkRealizationController::class, 'create'])->name('realizations.create')->middleware('client');
+    Route::get('/realizations/cost-centers/options', [WorkRealizationController::class, 'costCenterOptions'])->name('realizations.cost-centers.options')->middleware('client');
     Route::get('/batches/options', [WorkRealizationController::class, 'batchOptions'])->name('batches.options')->middleware('client');
     Route::get('/batches/next-number', [WorkRealizationController::class, 'nextBatchNumber'])->name('batches.next-number')->middleware('client');
     Route::delete('/realizations/bulk', [WorkRealizationController::class, 'bulkDestroy'])->name('realizations.bulk-destroy')->middleware('client');
