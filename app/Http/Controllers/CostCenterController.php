@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\CostCenterTemplateExport;
 use App\Http\Controllers\Concerns\DeletesRestrictedRecords;
 use App\Http\Requests\StoreCostCenterRequest;
 use App\Http\Requests\UpdateCostCenterRequest;
+use App\Imports\CostCenterImport;
 use App\Models\CostCenter;
 use App\Services\CurrentClientService;
 use Illuminate\Http\JsonResponse;
@@ -12,6 +14,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Yajra\DataTables\Facades\DataTables;
 
 class CostCenterController extends Controller
@@ -72,6 +76,34 @@ class CostCenterController extends Controller
         $costCenters = CostCenter::query()->withoutGlobalScopes()->where('client_id', $clientId)->where('status', 'active')->orderBy('name')->get();
 
         return response()->json(['results' => $costCenters->map(fn (CostCenter $item): array => ['id' => $item->id, 'text' => $item->name])]);
+    }
+
+    public function template(Request $request, CurrentClientService $client): BinaryFileResponse
+    {
+        abort_unless($request->user()->canAccessMenu('products', $client->get()), 403);
+
+        return Excel::download(new CostCenterTemplateExport($client->get()), 'template-master-cost-center.xlsx');
+    }
+
+    public function import(Request $request, CurrentClientService $client): JsonResponse
+    {
+        abort_unless($request->user()->canAccessMenu('products', $client->get()), 403);
+        Gate::authorize('create', CostCenter::class);
+        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls']]);
+
+        $import = new CostCenterImport($client->id(), $client->availableFor($request->user())->modelKeys());
+        Excel::import($import, $request->file('file'));
+
+        if ($import->failures !== []) {
+            return response()->json([
+                'message' => $import->imported > 0
+                    ? "{$import->imported} baris berhasil diimpor, ".count($import->failures).' baris gagal. Perbaiki lalu import ulang baris yang gagal.'
+                    : 'Import gagal, tidak ada baris yang berhasil disimpan.',
+                'failures' => $import->failures,
+            ], $import->imported > 0 ? 207 : 422);
+        }
+
+        return response()->json(['message' => "{$import->imported} baris cost center berhasil diimpor."]);
     }
 
     public function store(StoreCostCenterRequest $request, CurrentClientService $client): RedirectResponse|JsonResponse

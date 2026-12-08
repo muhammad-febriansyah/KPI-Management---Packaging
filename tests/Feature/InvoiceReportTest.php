@@ -183,6 +183,62 @@ it('only reports the active client\'s own realizations', function () {
     expect(collect($response->json('data'))->pluck('sku')->all())->toBe(['SKU-OWN']);
 });
 
+it('reports every reachable client to a super admin and narrows on the client filter', function () {
+    $client = Client::factory()->create();
+    $otherClient = Client::factory()->create();
+    $creator = User::factory()->superAdmin()->create();
+    recordInvoiceOutput($client, $creator, 'SKU-OWN', 'Gudang', 1000, '2026-10-10', 1);
+    recordInvoiceOutput($otherClient, $creator, 'SKU-FOREIGN', 'Gudang', 1000, '2026-10-10', 9);
+
+    $combined = invoiceReportRequest($creator, $client)->assertOk();
+    expect(collect($combined->json('data'))->pluck('sku')->sort()->values()->all())->toBe(['SKU-FOREIGN', 'SKU-OWN']);
+
+    $filtered = invoiceReportRequest($creator, $client, ['client_id' => $otherClient->getKey()])->assertOk();
+    expect(collect($filtered->json('data'))->pluck('sku')->all())->toBe(['SKU-FOREIGN']);
+});
+
+it('keeps two clients\' rows apart even when every grouped column matches', function () {
+    $client = Client::factory()->create();
+    $otherClient = Client::factory()->create();
+    $creator = User::factory()->superAdmin()->create();
+    recordInvoiceOutput($client, $creator, 'SKU-SAME', 'Gudang', 1000, '2026-10-10', 1);
+    recordInvoiceOutput($otherClient, $creator, 'SKU-SAME', 'Gudang', 1000, '2026-10-10', 9);
+
+    $response = invoiceReportRequest($creator, $client)->assertOk();
+
+    expect($response->json('recordsTotal'))->toBe(2)
+        ->and(collect($response->json('data'))->pluck('qty')->sort()->values()->all())->toBe(['1', '9']);
+});
+
+it('shows a realization created through the store endpoint in the invoice report', function () {
+    $superAdmin = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create();
+    $shift = Shift::factory()->create(['client_id' => $client->getKey()]);
+    $unit = Unit::factory()->create(['client_id' => $client->getKey()]);
+    $product = Product::factory()->create(['client_id' => $client->getKey(), 'unit_id' => $unit->getKey()]);
+    $employee = Employee::factory()->create(['client_id' => $client->getKey(), 'user_id' => User::factory()->create()->getKey()]);
+
+    $this->actingAs($superAdmin)
+        ->withSession(['current_client_id' => $client->getKey()])
+        ->post(route('realizations.store'), [
+            'work_date' => '2026-12-08',
+            'batch_no' => 'B-20261208-0001',
+            'total_output' => 10,
+            'start_time' => '08:00',
+            'end_time' => '16:00',
+            'report' => 'Hasil pekerjaan sesuai rencana.',
+            'shift_id' => $shift->getKey(),
+            'product_id' => $product->getKey(),
+            'employee_ids' => [$employee->getKey()],
+        ])->assertCreated();
+
+    $response = invoiceReportRequest($superAdmin, $client)->assertOk();
+
+    expect($response->json('recordsTotal'))->toBe(1)
+        ->and($response->json('data.0.work_date'))->toBe('08/12/2026')
+        ->and($response->json('data.0.employee_count'))->toBe(1);
+});
+
 it('lets a client account open the report page and the nav shows it', function () {
     $client = Client::factory()->create();
     $clientUser = invoiceReportUser($client, 'client');
@@ -250,7 +306,7 @@ it('writes a zero headcount to the Excel file instead of a blank cell', function
     $client = Client::factory()->create();
     recordInvoiceOutput($client, User::factory()->superAdmin()->create(), 'SKU-A', 'Gudang', 1000, '2026-10-10', 2);
     $path = tempnam(sys_get_temp_dir(), 'invoice-report').'.xlsx';
-    file_put_contents($path, Excel::raw(new InvoiceReportExport($client->getKey()), Maatwebsite\Excel\Excel::XLSX));
+    file_put_contents($path, Excel::raw(new InvoiceReportExport([$client->getKey()]), Maatwebsite\Excel\Excel::XLSX));
 
     expect(IOFactory::load($path)->getActiveSheet()->getCell('I2')->getValue())->toBe(0);
 });

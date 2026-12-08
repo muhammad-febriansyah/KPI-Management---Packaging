@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 class InvoiceReportQuery
 {
     private const GROUP_COLUMNS = [
+        'realization.client_id',
         'realization.work_date',
         'realization.sku_snapshot',
         'cost_centers.name',
@@ -17,19 +18,25 @@ class InvoiceReportQuery
     ];
 
     /**
-     * Realizations of one client grouped by work date, SKU, cost center, and shift, priced at
-     * the product's master PO price.
+     * Realizations of the given clients grouped by client, work date, SKU, cost center, and
+     * shift, priced at the product's master PO price. Super admins pass every client they can
+     * reach, so a realization recorded under another client still shows up; the client id in
+     * the grouping keeps two clients' rows apart.
+     *
+     * @param  array<int, int>  $clientIds
      */
-    public function build(int $clientId, ?string $periodFrom = null, ?string $periodTo = null, bool $ordered = true): Builder
+    public function build(array $clientIds, ?string $periodFrom = null, ?string $periodTo = null, bool $ordered = true): Builder
     {
-        $query = $this->filtered($clientId, $periodFrom, $periodTo)
-            ->leftJoinSub($this->employeeCounts($clientId, $periodFrom, $periodTo), 'employee_counts', function (JoinClause $join): void {
-                $join->on('employee_counts.work_date', '<=>', 'realization.work_date')
+        $query = $this->filtered($clientIds, $periodFrom, $periodTo)
+            ->leftJoinSub($this->employeeCounts($clientIds, $periodFrom, $periodTo), 'employee_counts', function (JoinClause $join): void {
+                $join->on('employee_counts.client_id', '=', 'realization.client_id')
+                    ->on('employee_counts.work_date', '<=>', 'realization.work_date')
                     ->on('employee_counts.sku', '<=>', 'realization.sku_snapshot')
                     ->on('employee_counts.cost_center', '<=>', 'cost_centers.name')
                     ->on('employee_counts.shift', '<=>', 'shifts.name');
             })
             ->select([
+                'realization.client_id',
                 'realization.work_date',
                 'realization.sku_snapshot AS sku',
                 'cost_centers.name AS cost_center',
@@ -50,15 +57,18 @@ class InvoiceReportQuery
     /**
      * Headcount per report row: someone assigned to several realizations of the same row counts
      * once. Counted apart from the output, which joining the assignments would multiply.
+     *
+     * @param  array<int, int>  $clientIds
      */
-    private function employeeCounts(int $clientId, ?string $periodFrom, ?string $periodTo): Builder
+    private function employeeCounts(array $clientIds, ?string $periodFrom, ?string $periodTo): Builder
     {
-        return $this->filtered($clientId, $periodFrom, $periodTo)
+        return $this->filtered($clientIds, $periodFrom, $periodTo)
             ->join('realization_employees as assignment', function (JoinClause $join): void {
                 $join->on('assignment.work_realization_id', '=', 'realization.id')
                     ->on('assignment.client_id', '=', 'realization.client_id');
             })
             ->select([
+                'realization.client_id',
                 'realization.work_date',
                 'realization.sku_snapshot AS sku',
                 'cost_centers.name AS cost_center',
@@ -68,7 +78,8 @@ class InvoiceReportQuery
             ->groupBy(self::GROUP_COLUMNS);
     }
 
-    private function filtered(int $clientId, ?string $periodFrom, ?string $periodTo): Builder
+    /** @param array<int, int> $clientIds */
+    private function filtered(array $clientIds, ?string $periodFrom, ?string $periodTo): Builder
     {
         $query = DB::table('work_realizations as realization')
             ->join('products', function (JoinClause $join): void {
@@ -80,7 +91,7 @@ class InvoiceReportQuery
                     ->on('cost_centers.client_id', '=', 'realization.client_id');
             })
             ->leftJoin('shifts', 'shifts.id', '=', 'realization.shift_id')
-            ->where('realization.client_id', $clientId);
+            ->whereIn('realization.client_id', $clientIds);
 
         if ($periodFrom !== null) {
             $query->where('realization.work_date', '>=', Carbon::createFromFormat('!Y-m', $periodFrom)->startOfMonth()->toDateString());

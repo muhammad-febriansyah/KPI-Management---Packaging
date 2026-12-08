@@ -38,6 +38,7 @@ class EmployeeImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
             $clients = Client::query()->active()->whereIn('id', $this->allowedClientIds)->get()->keyBy(fn (Client $client): string => mb_strtolower($client->code));
             $clientsById = $clients->keyBy('id');
             $groups = Group::query()->withoutGlobalScope(ClientScope::class)->whereIn('client_id', $this->allowedClientIds)->get()->mapWithKeys(fn (Group $group): array => [$group->client_id.'|'.mb_strtolower((string) $group->code) => $group])->all();
+            $groupsByName = Group::query()->withoutGlobalScope(ClientScope::class)->whereIn('client_id', $this->allowedClientIds)->get()->mapWithKeys(fn (Group $group): array => [$group->client_id.'|'.mb_strtolower((string) $group->name) => $group])->all();
             $employees = Employee::query()->withoutGlobalScope(ClientScope::class)->whereIn('client_id', $this->allowedClientIds)->whereNotNull('sim_id')->get()->mapWithKeys(fn (Employee $employee): array => [$employee->client_id.'|'.mb_strtolower($employee->sim_id) => $employee])->all();
             $seenSimIds = [];
             $seenEmails = [];
@@ -104,9 +105,10 @@ class EmployeeImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
 
                 $group = null;
                 if (filled($data['group_code'])) {
-                    $group = $groups[$client->id.'|'.mb_strtolower($data['group_code'])] ?? null;
+                    $groupKey = $client->id.'|'.mb_strtolower($data['group_code']);
+                    $group = $groups[$groupKey] ?? $groupsByName[$groupKey] ?? null;
                     if (! $group) {
-                        $this->addFailure($rowNumber, [sprintf('Group dengan kode "%s" tidak ditemukan pada client %s.', $data['group_code'], $client->code)]);
+                        $this->addFailure($rowNumber, [sprintf('Group dengan kode atau nama "%s" tidak ditemukan pada client %s.', $data['group_code'], $client->code)]);
 
                         continue;
                     }
@@ -144,7 +146,7 @@ class EmployeeImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
             'gender' => trim((string) ($data['gender'] ?? $data['jenis_kelamin'] ?? '')),
             'employee_status' => trim((string) ($data['employee_status'] ?? $data['status_karyawan'] ?? '')),
             'marital_status' => trim((string) ($data['marital_status'] ?? $data['status_perkawinan'] ?? '')),
-            'group_code' => $this->normalizeCode($data['group_code'] ?? $data['kode_group'] ?? null),
+            'group_code' => $this->normalizeCode($data['group_code'] ?? $data['kode_group'] ?? $data['group'] ?? $data['nama_group'] ?? null),
             'status' => trim((string) ($data['status'] ?? '')) ?: null,
         ];
     }

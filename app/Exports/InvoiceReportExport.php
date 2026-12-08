@@ -18,15 +18,16 @@ class InvoiceReportExport implements FromQuery, ShouldAutoSize, WithHeadings, Wi
 {
     private int $rowNumber = 0;
 
+    /** @param array<int, int> $clientIds */
     public function __construct(
-        private readonly int $clientId,
+        private readonly array $clientIds,
         private readonly ?string $periodFrom = null,
         private readonly ?string $periodTo = null,
     ) {}
 
     public function query(): Builder
     {
-        return app(InvoiceReportQuery::class)->build($this->clientId, $this->periodFrom, $this->periodTo);
+        return app(InvoiceReportQuery::class)->build($this->clientIds, $this->periodFrom, $this->periodTo);
     }
 
     /** @return array<int, string> */

@@ -80,6 +80,8 @@ Route::middleware(['auth', 'audit'])->group(function (): void {
     Route::get('/shifts/options', [WorkRealizationController::class, 'shiftOptions'])->name('shifts.options')->middleware('client');
     Route::resource('cost-centers', CostCenterController::class)->except(['show'])->middleware('client');
     Route::get('/cost-centers/options', [CostCenterController::class, 'options'])->name('cost-centers.options')->middleware('client');
+    Route::get('/cost-centers/template', [CostCenterController::class, 'template'])->name('cost-centers.template')->middleware('client');
+    Route::post('/cost-centers/import', [CostCenterController::class, 'import'])->name('cost-centers.import')->middleware('client');
     Route::resource('employees', EmployeeController::class)->except(['show', 'create', 'edit'])->middleware('client');
     Route::get('/employees/group-options', [EmployeeController::class, 'groupOptions'])->name('employees.group-options')->middleware('client');
     Route::get('/employees/next-employee-number', [EmployeeController::class, 'nextEmployeeNumber'])->name('employees.next-employee-number')->middleware('client');

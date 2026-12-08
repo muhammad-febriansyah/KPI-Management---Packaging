@@ -63,7 +63,7 @@ class ProductTemplateExport implements FromArray, ShouldAutoSize, WithColumnForm
     {
         $notes = [
             'A1' => 'Wajib diisi dengan Client Code dari menu Master Data > Client.',
-            'B1' => 'Wajib. SKU menjadi kunci unik per client; jika sudah ada, data produk diperbarui.',
+            'B1' => 'Wajib. SKU unik per client dan tidak boleh sama dengan SKU yang sudah terdaftar.',
             'C1' => 'Wajib diisi dengan nama produk.',
             'D1' => 'Wajib diisi dengan kode satuan aktif pada client terkait.',
             'E1' => 'Nominal. Titik untuk ribuan, koma untuk desimal. Contoh: 15000, 15.000, atau 15.000,5.',

@@ -1,11 +1,13 @@
 <?php
 
 use App\Exports\ClientTemplateExport;
+use App\Exports\CostCenterTemplateExport;
 use App\Exports\DeductionTemplateExport;
 use App\Exports\EmployeeTemplateExport;
 use App\Exports\GroupTemplateExport;
 use App\Exports\ProductTemplateExport;
 use App\Models\Client;
+use App\Models\CostCenter;
 use App\Models\Employee;
 use App\Models\Group;
 use App\Models\User;
@@ -40,17 +42,18 @@ function readTemplateCellComment(object $export, string $cell): string
     }
 }
 
-it('shows import controls on employee, group, and client master pages', function () {
+it('shows import controls on employee, group, cost center, and client master pages', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create();
 
     $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()]);
     $this->get(route('employees.index'))->assertOk()->assertSee('data-employee-import-open', false)->assertSee(route('employees.template'), false);
     $this->get(route('groups.index'))->assertOk()->assertSee('data-group-import-open', false)->assertSee(route('groups.template'), false);
+    $this->get(route('cost-centers.index'))->assertOk()->assertSee('data-cost-center-import-open', false)->assertSee(route('cost-centers.template'), false);
     $this->get(route('clients.index'))->assertOk()->assertSee('data-client-import-open', false)->assertSee(route('clients.template'), false);
 });
 
-it('downloads code-based templates for employee, group, and client', function () {
+it('downloads code-based templates for employee, group, cost center, and client', function () {
     Excel::fake();
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create(['code' => 'CL-MASTER']);
@@ -59,10 +62,12 @@ it('downloads code-based templates for employee, group, and client', function ()
 
     $this->get(route('employees.template'))->assertOk();
     $this->get(route('groups.template'))->assertOk();
+    $this->get(route('cost-centers.template'))->assertOk();
     $this->get(route('clients.template'))->assertOk();
 
     Excel::assertDownloaded('template-master-karyawan.xlsx', fn (EmployeeTemplateExport $export): bool => $export->headings()[0] === 'Client Code' && $export->headings()[10] === 'Group Code' && $export->array()[0][10] === $group->code);
     Excel::assertDownloaded('template-master-group.xlsx', fn (GroupTemplateExport $export): bool => $export->headings() === ['Client Code', 'Group Code', 'Nama Group', 'Status']);
+    Excel::assertDownloaded('template-master-cost-center.xlsx', fn (CostCenterTemplateExport $export): bool => $export->headings() === ['Client Code', 'Cost Center Code', 'Nama Cost Center', 'Status']);
     Excel::assertDownloaded('template-master-client.xlsx', fn (ClientTemplateExport $export): bool => $export->headings() === ['Client Code', 'Nama Client', 'Timezone', 'Status']);
 });
 
@@ -123,6 +128,60 @@ it('imports groups and employees by client and group codes', function () {
     $this->assertDatabaseHas('client_user', ['client_id' => $targetClient->getKey(), 'user_id' => $employee->user_id, 'status' => 'active']);
 });
 
+it('imports cost centers by client code and upserts by cost center code', function () {
+    $user = User::factory()->superAdmin()->create();
+    $currentClient = Client::factory()->create(['code' => 'CL-CURRENT']);
+    $targetClient = Client::factory()->create(['code' => 'CL-TARGET']);
+    CostCenter::factory()->create(['client_id' => $targetClient->getKey(), 'code' => 'OPS', 'name' => 'Nama Lama']);
+    $file = buildMasterImportFile(['Client Code', 'Cost Center Code', 'Nama Cost Center', 'Status'], [
+        [$targetClient->code, 'OPS', 'Biaya Operasional', 'active'],
+        [$targetClient->code, 'WH', 'Warehouse', 'inactive'],
+        ['UNKNOWN', 'XX', 'Client Salah', 'active'],
+        [$targetClient->code, 'wh', 'Duplikat', 'active'],
+    ], 'cost-center-import');
+
+    $response = $this->actingAs($user)->withSession(['current_client_id' => $currentClient->getKey()])
+        ->post(route('cost-centers.import'), ['file' => $file]);
+
+    $response->assertStatus(207)->assertJsonPath('message', '2 baris berhasil diimpor, 2 baris gagal. Perbaiki lalu import ulang baris yang gagal.');
+    expect(collect($response->json('failures'))->pluck('row')->all())->toBe([4, 5]);
+    expect($response->json('failures.0.errors.0'))->toContain('Client dengan kode "UNKNOWN"');
+    expect($response->json('failures.1.errors.0'))->toContain('duplikat');
+    $this->assertDatabaseHas('cost_centers', ['client_id' => $targetClient->getKey(), 'code' => 'OPS', 'name' => 'Biaya Operasional', 'status' => 'active']);
+    $this->assertDatabaseHas('cost_centers', ['client_id' => $targetClient->getKey(), 'code' => 'WH', 'name' => 'Warehouse', 'status' => 'inactive']);
+    expect(CostCenter::query()->withoutGlobalScopes()->where('client_id', $targetClient->getKey())->count())->toBe(2);
+});
+
+it('imports cost centers into the active client when the client code is blank', function () {
+    $user = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create(['code' => 'CL-ACTIVE']);
+    $file = buildMasterImportFile(['Client Code', 'Cost Center Code', 'Nama Cost Center', 'Status'], [
+        ['', 'QC', 'Quality Control', ''],
+    ], 'cost-center-default-import');
+
+    $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()])
+        ->post(route('cost-centers.import'), ['file' => $file])
+        ->assertOk()->assertJson(['message' => '1 baris cost center berhasil diimpor.']);
+
+    $this->assertDatabaseHas('cost_centers', ['client_id' => $client->getKey(), 'code' => 'QC', 'name' => 'Quality Control', 'status' => 'active']);
+});
+
+it('imports employees whose group column carries the group name instead of the code', function () {
+    $user = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create(['code' => 'CL-NAME']);
+    $group = Group::factory()->create(['client_id' => $client->getKey(), 'code' => 'PACK', 'name' => 'Operator Packing']);
+    $file = buildMasterImportFile(['Client Code', 'SIM ID', 'Nama Lengkap', 'Email', 'Nomor Telepon', 'Tanggal Masuk', 'Tanggal Lahir', 'Jenis Kelamin', 'Status Karyawan', 'Status Perkawinan', 'Nama Group', 'Status'], [
+        [$client->code, 'SIM-NAMA', 'Karyawan Nama', '', '081234567890', '2026-09-01', '1995-01-01', 'male', 'permanent', 'single', 'Operator Packing', 'active'],
+    ], 'employee-group-name-import');
+
+    $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()])
+        ->post(route('employees.import'), ['file' => $file])
+        ->assertOk()->assertJson(['message' => '1 baris karyawan berhasil diimpor.']);
+
+    $employee = Employee::query()->withoutGlobalScopes()->where('client_id', $client->getKey())->where('sim_id', 'SIM-NAMA')->firstOrFail();
+    expect($employee->group_id)->toBe($group->getKey());
+});
+
 it('reports invalid group codes without discarding valid employee rows', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create(['code' => 'CL-MASTER']);
@@ -134,7 +193,7 @@ it('reports invalid group codes without discarding valid employee rows', functio
     $response = $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()])->post(route('employees.import'), ['file' => $file]);
 
     $response->assertStatus(207)->assertJsonPath('failures.0.row', 3);
-    expect($response->json('failures.0.errors.0'))->toContain('Group dengan kode "UNKNOWN"');
+    expect($response->json('failures.0.errors.0'))->toContain('Group dengan kode atau nama "UNKNOWN"');
     $this->assertDatabaseHas('employees', ['client_id' => $client->getKey(), 'sim_id' => 'SIM-VALID']);
     $this->assertDatabaseMissing('employees', ['client_id' => $client->getKey(), 'sim_id' => 'SIM-INVALID']);
 });

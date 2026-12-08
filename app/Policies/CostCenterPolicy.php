@@ -15,6 +15,11 @@ class CostCenterPolicy
         return $user->status === 'active' && ($user->is_super_admin || $user->clients()->wherePivot('status', 'active')->exists());
     }
 
+    public function create(User $user): bool
+    {
+        return $this->viewAny($user);
+    }
+
     public function update(User $user, CostCenter $costCenter): bool
     {
         return $this->access($user, $costCenter);

@@ -1212,10 +1212,11 @@ const initializeInvoiceReport = () => {
     const fromInput = filters?.querySelector('[data-invoice-report-from]');
     const toInput = filters?.querySelector('[data-invoice-report-to]');
     const exportLink = filters?.querySelector('[data-invoice-report-export]');
+    const clientSelect = filters?.querySelector('[data-invoice-report-client]');
     const exportUrl = exportLink?.getAttribute('href') ?? '';
     const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     const text = (value) => escapeHtml(value || '—');
-    const currentFilters = () => ({ period_from: fromInput?.value ?? '', period_to: toInput?.value ?? '' });
+    const currentFilters = () => ({ period_from: fromInput?.value ?? '', period_to: toInput?.value ?? '', client_id: clientSelect?.value ?? '' });
     const syncExportLink = () => {
         if (!exportLink) return;
         const params = new URLSearchParams(Object.entries(currentFilters()).filter(([, value]) => value));
@@ -3147,6 +3148,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initializeProductImport();
     initializeMasterImport({ name: 'employee' });
     initializeMasterImport({ name: 'group' });
+    initializeMasterImport({ name: 'cost-center' });
     initializeMasterImport({ name: 'client' });
     initializeActionButtonStyles();
     initializeDashboardCharts();

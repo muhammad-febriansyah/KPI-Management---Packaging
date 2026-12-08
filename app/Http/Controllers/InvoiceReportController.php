@@ -19,9 +19,10 @@ class InvoiceReportController extends Controller
     {
         abort_unless($request->user()->canAccessMenu('invoice-report', $client->get()), 403);
         [$periodFrom, $periodTo] = $this->filters($request);
+        $clientIds = $this->reportClientIds($request, $client);
 
         if ($request->has('draw') || $request->expectsJson()) {
-            return DataTables::query($report->build($client->id(), $periodFrom, $periodTo, ordered: false))
+            return DataTables::query($report->build($clientIds, $periodFrom, $periodTo, ordered: false))
                 ->filterColumn('work_date', fn (Builder $query, string $keyword): Builder => $query->whereRaw("DATE_FORMAT(realization.work_date, '%d/%m/%Y') LIKE ?", ["%{$keyword}%"]))
                 ->filterColumn('sku', fn (Builder $query, string $keyword): Builder => $query->where('realization.sku_snapshot', 'like', "%{$keyword}%"))
                 ->filterColumn('cost_center', fn (Builder $query, string $keyword): Builder => $query->where('cost_centers.name', 'like', "%{$keyword}%"))
@@ -47,6 +48,7 @@ class InvoiceReportController extends Controller
 
         return view('reports.invoice', [
             'currentClient' => $client->get(),
+            'availableClients' => $request->user()->is_super_admin ? $client->availableFor($request->user()) : collect(),
             'user' => $request->user(),
             'periodFrom' => $periodFrom,
             'periodTo' => $periodTo,
@@ -59,7 +61,27 @@ class InvoiceReportController extends Controller
         [$periodFrom, $periodTo] = $this->filters($request);
         $label = ($periodFrom ?? 'awal').'-sd-'.($periodTo ?? 'sekarang');
 
-        return Excel::download(new InvoiceReportExport($client->id(), $periodFrom, $periodTo), "report-invoice-{$label}.xlsx");
+        return Excel::download(new InvoiceReportExport($this->reportClientIds($request, $client), $periodFrom, $periodTo), "report-invoice-{$label}.xlsx");
+    }
+
+    /**
+     * Super admins see the report combined across every client they can reach — matching the
+     * realization list — narrowed by the page's client filter; other roles stay on the active
+     * client.
+     *
+     * @return array<int, int>
+     */
+    private function reportClientIds(Request $request, CurrentClientService $client): array
+    {
+        if (! $request->user()->is_super_admin) {
+            return [$client->id()];
+        }
+
+        $allowedIds = $client->availableFor($request->user())->modelKeys();
+
+        return $request->filled('client_id')
+            ? array_values(array_intersect($allowedIds, [$request->integer('client_id')]))
+            : $allowedIds;
     }
 
     /** @return array{0: ?string, 1: ?string} */
@@ -68,6 +90,7 @@ class InvoiceReportController extends Controller
         $validated = $request->validate([
             'period_from' => ['nullable', 'date_format:Y-m'],
             'period_to' => ['nullable', 'date_format:Y-m', 'after_or_equal:period_from'],
+            'client_id' => ['nullable', 'integer'],
         ]);
 
         return [$validated['period_from'] ?? null, $validated['period_to'] ?? null];

@@ -190,7 +190,7 @@ it('ignores group and cost center columns from an older template', function () {
     $this->assertDatabaseHas('products', ['sku' => 'SKU-OLD', 'group_id' => null, 'cost_center_id' => null]);
 });
 
-it('keeps the group and cost center of an existing product when it is re-imported', function () {
+it('rejects a re-imported SKU that is already registered for the client', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create(['code' => 'CL-PROD']);
     $unit = Unit::factory()->create(['client_id' => $client->getKey(), 'code' => 'PCS']);
@@ -199,24 +199,47 @@ it('keeps the group and cost center of an existing product when it is re-importe
     $product = Product::factory()->create([
         'client_id' => $client->getKey(),
         'sku' => 'SKU-EXISTING',
+        'name' => 'Nama Lama',
         'group_id' => $group->getKey(),
         'cost_center_id' => $costCenter->getKey(),
     ]);
     $file = buildProductImportFile([
         [$client->code, 'SKU-EXISTING', 'Nama Baru', $unit->code, 0, 0, 0, 'active'],
+        [$client->code, 'SKU-BARU', 'Produk Baru', $unit->code, 0, 0, 0, 'active'],
+    ]);
+
+    $response = $this->actingAs($user)
+        ->withSession(['current_client_id' => $client->getKey()])
+        ->post(route('products.import'), ['file' => $file]);
+
+    $response->assertStatus(207);
+    expect($response->json('failures.0.row'))->toBe(2);
+    expect($response->json('failures.0.errors.0'))->toContain('SKU "SKU-EXISTING" sudah terdaftar pada client ini.');
+    $this->assertDatabaseHas('products', [
+        'id' => $product->getKey(),
+        'name' => 'Nama Lama',
+        'group_id' => $group->getKey(),
+        'cost_center_id' => $costCenter->getKey(),
+    ]);
+    $this->assertDatabaseHas('products', ['client_id' => $client->getKey(), 'sku' => 'SKU-BARU']);
+});
+
+it('allows the same SKU on a different client', function () {
+    $user = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create(['code' => 'CL-PROD']);
+    $otherClient = Client::factory()->create(['code' => 'CL-LAIN']);
+    Unit::factory()->create(['client_id' => $client->getKey(), 'code' => 'PCS']);
+    Product::factory()->create(['client_id' => $client->getKey(), 'sku' => 'SKU-SHARED']);
+    $file = buildProductImportFile([
+        [$otherClient->code, 'SKU-SHARED', 'Produk Client Lain', 'PCS', 0, 0, 0, 'active'],
     ]);
 
     $this->actingAs($user)
         ->withSession(['current_client_id' => $client->getKey()])
         ->post(route('products.import'), ['file' => $file])
-        ->assertOk();
+        ->assertOk()->assertJson(['message' => '1 baris produk berhasil diimpor.']);
 
-    $this->assertDatabaseHas('products', [
-        'id' => $product->getKey(),
-        'name' => 'Nama Baru',
-        'group_id' => $group->getKey(),
-        'cost_center_id' => $costCenter->getKey(),
-    ]);
+    $this->assertDatabaseHas('products', ['client_id' => $otherClient->getKey(), 'sku' => 'SKU-SHARED']);
 });
 
 it('rejects product rows for a client the user cannot access', function () {

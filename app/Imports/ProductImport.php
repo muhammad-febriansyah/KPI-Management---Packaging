@@ -38,6 +38,12 @@ class ProductImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                 ->get()
                 ->keyBy(fn (Client $client): string => mb_strtolower($client->code));
             $units = $this->unitMap();
+            $existingSkus = Product::query()
+                ->withoutGlobalScope(ClientScope::class)
+                ->whereIn('client_id', $this->allowedClientIds)
+                ->get(['client_id', 'sku'])
+                ->mapWithKeys(fn (Product $product): array => [$product->client_id.'|'.mb_strtolower((string) $product->sku) => true])
+                ->all();
             $seenProducts = [];
 
             foreach ($rows as $index => $row) {
@@ -84,6 +90,12 @@ class ProductImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                 }
                 $seenProducts[$productKey] = $rowNumber;
 
+                if (isset($existingSkus[$productKey])) {
+                    $this->addFailure($rowNumber, [sprintf('SKU "%s" sudah terdaftar pada client ini.', $data['sku'])]);
+
+                    continue;
+                }
+
                 $unitCode = mb_strtolower($data['unit_code']);
                 $unit = $units[$client->id.'|'.$unitCode] ?? $units['*|'.$unitCode] ?? null;
                 if (! $unit) {
@@ -104,10 +116,7 @@ class ProductImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                 ];
 
                 app(CurrentClientService::class)->runAs($client, function () use ($payload): void {
-                    Product::query()->updateOrCreate(
-                        ['client_id' => $payload['client_id'], 'sku' => $payload['sku']],
-                        $payload,
-                    );
+                    Product::query()->create($payload);
                 });
 
                 $this->imported++;
