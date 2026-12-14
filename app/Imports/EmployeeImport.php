@@ -52,7 +52,7 @@ class EmployeeImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
                     'phone' => ['required', 'string', 'max:30'], 'join_date' => ['required', 'date'], 'birth_date' => ['required', 'date', 'before:today'],
                     'gender' => ['required', Rule::in(['male', 'female'])], 'employee_status' => ['required', Rule::in(['permanent', 'contract', 'daily'])],
                     'marital_status' => ['required', Rule::in(['single', 'married', 'divorced', 'widowed'])],
-                    'group_code' => ['nullable', 'string', 'max:50'], 'status' => ['nullable', Rule::in(['active', 'inactive'])],
+                    'group_code' => ['nullable', 'string', 'max:100'], 'status' => ['nullable', Rule::in(['active', 'inactive'])],
                 ], [], [
                     'client_code' => 'Client Code', 'sim_id' => 'SIM ID', 'full_name' => 'Nama Lengkap', 'email' => 'Email',
                     'phone' => 'Nomor Telepon', 'join_date' => 'Tanggal Masuk', 'birth_date' => 'Tanggal Lahir', 'gender' => 'Jenis Kelamin',
@@ -146,7 +146,7 @@ class EmployeeImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
             'gender' => trim((string) ($data['gender'] ?? $data['jenis_kelamin'] ?? '')),
             'employee_status' => trim((string) ($data['employee_status'] ?? $data['status_karyawan'] ?? '')),
             'marital_status' => trim((string) ($data['marital_status'] ?? $data['status_perkawinan'] ?? '')),
-            'group_code' => $this->normalizeCode($data['group_code'] ?? $data['kode_group'] ?? $data['group'] ?? $data['nama_group'] ?? null),
+            'group_code' => $this->normalizeCode($data['group_code'] ?? $data['kode_group'] ?? $data['group'] ?? $data['nama_group'] ?? $data['group_name'] ?? null),
             'status' => trim((string) ($data['status'] ?? '')) ?: null,
         ];
     }

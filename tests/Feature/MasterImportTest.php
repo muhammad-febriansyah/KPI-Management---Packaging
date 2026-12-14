@@ -166,6 +166,29 @@ it('imports cost centers into the active client when the client code is blank', 
     $this->assertDatabaseHas('cost_centers', ['client_id' => $client->getKey(), 'code' => 'QC', 'name' => 'Quality Control', 'status' => 'active']);
 });
 
+it('imports groups when the name column uses Group or Group Name headers', function () {
+    $user = User::factory()->superAdmin()->create();
+    $client = Client::factory()->create(['code' => 'CL-GRP-HDR']);
+
+    $groupHeaderFile = buildMasterImportFile(['Client Code', 'Group Code', 'Group', 'Status'], [
+        [$client->code, 'GRP-A', 'Line Packing A', 'active'],
+    ], 'group-header-import');
+
+    $this->actingAs($user)->withSession(['current_client_id' => $client->getKey()])
+        ->post(route('groups.import'), ['file' => $groupHeaderFile])
+        ->assertOk()->assertJson(['message' => '1 baris group berhasil diimpor.']);
+
+    $groupNameHeaderFile = buildMasterImportFile(['Client Code', 'Group Code', 'Group Name', 'Status'], [
+        [$client->code, 'GRP-B', 'Line Packing B', 'active'],
+    ], 'group-name-header-import');
+
+    $this->post(route('groups.import'), ['file' => $groupNameHeaderFile])
+        ->assertOk()->assertJson(['message' => '1 baris group berhasil diimpor.']);
+
+    $this->assertDatabaseHas('groups', ['client_id' => $client->getKey(), 'code' => 'GRP-A', 'name' => 'Line Packing A']);
+    $this->assertDatabaseHas('groups', ['client_id' => $client->getKey(), 'code' => 'GRP-B', 'name' => 'Line Packing B']);
+});
+
 it('imports employees whose group column carries the group name instead of the code', function () {
     $user = User::factory()->superAdmin()->create();
     $client = Client::factory()->create(['code' => 'CL-NAME']);

@@ -93,7 +93,7 @@ class GroupImport implements SkipsEmptyRows, ToCollection, WithHeadingRow
         return [
             'client_code' => $this->normalizeCode($data['client_code'] ?? $data['kode_client'] ?? null),
             'code' => $this->normalizeCode($data['code'] ?? $data['group_code'] ?? $data['kode_group'] ?? null),
-            'name' => trim((string) ($data['name'] ?? $data['nama_group'] ?? '')),
+            'name' => trim((string) ($data['name'] ?? $data['nama_group'] ?? $data['group_name'] ?? $data['group'] ?? '')),
             'status' => trim((string) ($data['status'] ?? '')) ?: null,
         ];
     }
